@@ -10,7 +10,9 @@ AgentFrontEditor requiert Node.js 22 ou une version ultérieure. Pour appliquer 
 npm start
 ```
 
-Ouvrez [AgentFrontEditor](http://127.0.0.1:4173). Le projet de démonstration **Atelier** se charge au premier démarrage. AgentFrontEditor écoute en local et ne nécessite aucune installation de dépendances npm.
+Ouvrez [AgentFrontEditor](http://127.0.0.1:4173). Au premier démarrage, vous pouvez essayer la démo **Atelier**. Aux démarrages suivants, l’éditeur rouvre le dernier projet de la liste **Projets récents** du même navigateur, à la même adresse. Une simple actualisation de la page conserve le projet déjà ouvert, y compris si vous avez choisi la démo.
+
+AgentFrontEditor écoute en local et ne nécessite aucune installation de dépendances npm.
 
 ## Modifier un projet
 
@@ -23,10 +25,11 @@ Ouvrez [AgentFrontEditor](http://127.0.0.1:4173). Le projet de démonstration **
 
 Cliquez sur le nom du projet dans la barre du haut pour afficher les **Projets récents**. Vous pouvez aussi y accéder depuis **Ouvrir un projet**. Recherchez un nom ou un chemin, puis cliquez sur le résultat ou appuyez sur Entrée pour ouvrir le premier de la liste.
 
-- Pour un projet web, redémarrez son serveur de développement si nécessaire. L’éditeur réutilise la dernière adresse saisie pour ce dossier.
-- Pour une application Windows, le dossier est déjà renseigné. Vérifiez la fenêtre proposée ou choisissez-en une, puis cliquez sur **Ouvrir le projet**.
+- Pour un projet web, l’éditeur réutilise la dernière adresse saisie pour ce dossier. Si le serveur de développement est arrêté, démarrez-le puis actualisez l’aperçu.
+- Pour une application Windows, l’éditeur reprend automatiquement la capture au démarrage s’il retrouve la même fenêtre du même processus. Sinon, le formulaire reprend le dossier source. Vérifiez la fenêtre proposée ou choisissez-en une, puis cliquez sur **Ouvrir le projet**.
+- Si le dossier a été déplacé, utilisez **Parcourir…** dans le formulaire prérempli pour le retrouver.
 
-Le navigateur conserve les 20 derniers projets pour cette adresse d’AgentFrontEditor. Il enregistre le dossier et l’URL complète saisie ou le nom du processus Windows. La croix d’une ligne retire uniquement ce raccourci. Les fichiers restent sur le disque.
+Le navigateur conserve les 20 derniers projets pour cette adresse d’AgentFrontEditor. Il enregistre le dossier et l’URL complète saisie ou, pour Windows, le nom du processus et une empreinte de la fenêtre. La croix d’une ligne retire le raccourci de la liste et de la reprise automatique. Les fichiers restent sur le disque.
 
 ## Inspecter une application Windows
 

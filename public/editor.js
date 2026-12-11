@@ -2,7 +2,7 @@ import { icon, installIcons } from './icons.js';
 import { setupSettings } from './settings.js';
 import { createNativePreview } from './native-preview.js';
 import { setupFolderPicker } from './folder-picker.js';
-import { createRecentStore, setupRecentProjects } from './recent-projects.js';
+import { createRecentStore, loadStartupProject, setupRecentProjects } from './recent-projects.js';
 
 const byId = (id) => document.getElementById(id);
 const make = (tag, className, value) => {
@@ -431,8 +431,8 @@ function updateComposer() {
     : 'L’agent peut modifier les fichiers du projet ouvert.';
   byId('open-project').disabled = state.busy || state.projectBusy;
   byId('project-switch').disabled = state.busy || state.projectBusy;
-  byId('open-settings').disabled = state.busy;
-  byId('composer-settings').disabled = state.busy;
+  byId('open-settings').disabled = state.busy || state.projectBusy;
+  byId('composer-settings').disabled = state.busy || state.projectBusy;
 }
 
 function notify(message) {
@@ -858,13 +858,20 @@ window.addEventListener('keydown', (event) => {
 installIcons();
 setupSettings({ api, onChange: updateAgent });
 setupFolderPicker({ api, field: byId('directory'), trigger: byId('browse-directory') });
+state.projectBusy = true;
 updateComposer();
 try {
-  const config = await api('config');
+  const { config, retry, message } = await loadStartupProject(api, recentStore);
+  state.projectBusy = false;
   updateAgent(config);
   recentStore.remember(config.project, { initial: true });
   setProject(config.project);
+  if (retry) {
+    showProjectForm(retry);
+    reportField('project-error', message);
+  }
 } catch (error) {
+  state.projectBusy = false;
   updateAgent({ agentAvailable: false });
   showPreviewState(error.message, 'error');
 }

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { createRecentStore } from '../public/recent-projects.js';
+import { createRecentStore, loadStartupProject } from '../public/recent-projects.js';
+import { nativeWindowKey } from '../lib/native.mjs';
 
 function browser() {
   const values = new Map();
@@ -66,4 +67,72 @@ test('Une erreur de stockage ne bloque pas le changement de projet', () => {
   assert.equal(store.list().length, 2);
   store.forget(native);
   assert.equal(store.list()[0].url, web.url);
+});
+
+const startup = { project: { id: 'initial', demo: true, startup: true } };
+
+test('Un nouveau lancement reprend la dernière adresse web et conserve la liste', async () => {
+  const host = browser();
+  const store = createRecentStore(host);
+  const url = web.url + '?vue=projet#details';
+  store.remember(native);
+  store.remember({ ...web, url });
+  const reopened = { project: { ...web, url, id: 'reopened' } };
+  const calls = [];
+  const result = await loadStartupProject(async (path, body) => {
+    calls.push([path, body]);
+    return path === 'config' ? startup : reopened;
+  }, createRecentStore(host));
+  assert.deepEqual(result, { config: reopened });
+  assert.deepEqual(calls, [
+    ['config', undefined],
+    ['project', { ...web, kind: 'web', url, restoreFrom: 'initial' }]
+  ]);
+  assert.equal(store.list().length, 2);
+});
+
+test('Le premier lancement, un projet déjà ouvert ou une démo choisie ne déclenchent aucune reprise', async () => {
+  const store = createRecentStore(browser());
+  for (const config of [startup, { project: web }, { project: { demo: true } }]) {
+    const calls = [];
+    const result = await loadStartupProject(async (path) => {
+      calls.push(path);
+      return config;
+    }, store);
+    assert.deepEqual(result, { config });
+    assert.deepEqual(calls, ['config']);
+    store.remember(web);
+  }
+});
+
+test('Un dossier absent reste corrigeable sans écraser un choix effectué dans un autre onglet', async () => {
+  const store = createRecentStore(browser());
+  store.remember(native);
+  store.remember(web);
+  const other = { project: { ...native, id: 'other' } };
+  for (const current of [startup, other]) {
+    let first = true;
+    const result = await loadStartupProject(async (path) => {
+      if (path === 'project') throw new Error('Dossier introuvable');
+      if (!first) return current;
+      first = false;
+      return startup;
+    }, store);
+    assert.equal(result.config, current);
+    assert.deepEqual(result.retry, current === startup ? store.list()[0] : undefined);
+  }
+});
+
+test('La reprise Windows utilise une empreinte de la fenêtre et du processus sans conserver le titre', () => {
+  const window = { id: '2034', processName: 'Studio', processId: 321, processStartTime: 12345 };
+  const windowKey = nativeWindowKey(window);
+  assert.equal(nativeWindowKey({ ...window, processStartTime: null }), null);
+  for (const changed of [{ id: '2035' }, { processId: 322 }, { processStartTime: 12346 }, { processName: 'Autre' }]) {
+    assert.notEqual(nativeWindowKey({ ...window, ...changed }), windowKey);
+  }
+  const host = browser();
+  createRecentStore(host).remember({ ...native, windowKey });
+  assert.deepEqual(createRecentStore(host).list(), [
+    { kind: 'native', name: web.name, directory: web.directory, processName: 'Studio', windowKey }
+  ]);
 });

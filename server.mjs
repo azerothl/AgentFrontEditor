@@ -9,7 +9,9 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { applyRequest, findAgent } from './lib/agent.mjs';
 import { browseDirectories, DirectoryError } from './lib/directories.mjs';
 import { runHttpAgent, testHttpProvider } from './lib/http-agent.mjs';
-import { findNativeWindow, listNativeWindows, NativeWindowError, nativeSnapshot } from './lib/native.mjs';
+import {
+  findNativeWindow, listNativeWindows, NativeWindowError, nativeSnapshot, nativeWindowKey, restoreNativeWindow,
+} from './lib/native.mjs';
 import {
   createSettingsStore, describeAgent, describeSettings, isProvider, providerName,
   redactSecrets, SettingsError, verifySettingsRevision,
@@ -61,6 +63,10 @@ function describeProject() {
     return description;
   }
   return { ...project, previewUrl: `http://${host}:${previewPort}${project.route}` };
+}
+
+function editorConfig() {
+  return { project: describeProject(), ...describeAgent(settingsStore.read(), cli) };
 }
 
 function json(response, status, value) {
@@ -123,10 +129,12 @@ async function openProject(data) {
   }
   if (directory === path.parse(directory).root) throw new RequestError(400, 'Choisis un dossier de projet.');
   if (data.kind === 'native') {
-    const window = await findNativeWindow(data.windowId);
+    const window = data.restoreFrom !== undefined
+      ? await restoreNativeWindow(data.windowKey)
+      : await findNativeWindow(data.windowId);
     return {
       id: randomUUID(), kind: 'native', name: path.basename(directory), directory,
-      windowId: window.id, title: window.title, processName: window.processName, route: null,
+      windowId: window.id, windowKey: nativeWindowKey(window), title: window.title, processName: window.processName, route: null,
       nativeProcessId: window.processId, nativeProcessStartTime: window.processStartTime,
     };
   }
@@ -161,7 +169,7 @@ async function api(request, response, url) {
   verifyApiRequest(request);
   const requestKey = `${request.method} ${url.pathname}`;
   if (requestKey === 'GET /api/config') {
-    return json(response, 200, { project: describeProject(), ...describeAgent(settingsStore.read(), cli) });
+    return json(response, 200, editorConfig());
   }
   if (requestKey === 'GET /api/directories') {
     return json(response, 200, await browseDirectories(root, url.searchParams.get('path')));
@@ -216,10 +224,15 @@ async function api(request, response, url) {
     return json(response, 200, { files: files.map((file) => relativePath(currentProject.directory, file)).sort() });
   }
   if (requestKey === 'POST /api/project') {
-    const opened = await openProject(await body(request));
+    const data = await body(request);
+    // Another tab may have selected a project while a startup request was in flight.
+    const superseded = () => data.restoreFrom !== undefined && (!project.startup || data.restoreFrom !== project.id);
+    if (superseded()) return json(response, 200, editorConfig());
+    const opened = await openProject(data);
+    if (superseded()) return json(response, 200, editorConfig());
     if (agentBusy) throw new RequestError(409, 'Attends la fin de la modification avant de changer de projet.');
     project = opened;
-    return json(response, 200, { project: describeProject(), ...describeAgent(settingsStore.read(), cli) });
+    return json(response, 200, editorConfig());
   }
   if (requestKey === 'POST /api/resolve') {
     const data = await body(request);
@@ -477,7 +490,7 @@ preview.on('upgrade', previewUpgrade);
 try {
   editorPort = await listen(editor, requestPort);
   previewPort = await listen(preview, 0);
-  project = demoProject();
+  project = { ...demoProject(), startup: true };
   console.log(`AgentFrontEditor est prêt sur http://${host}:${editorPort}`);
 } catch (error) {
   editor.close();

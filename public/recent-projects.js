@@ -7,9 +7,11 @@ const limit = 20;
 function asRecent(project) {
   if (!project || project.demo || typeof project.name !== 'string' || !project.name ||
     typeof project.directory !== 'string' || !project.directory) return null;
-  const { name, directory, processName, url } = project;
+  const { name, directory, processName, windowKey, url } = project;
   if (project.kind === 'native') {
-    return { kind: 'native', name, directory, processName: typeof processName === 'string' ? processName : '' };
+    const entry = { kind: 'native', name, directory, processName: typeof processName === 'string' ? processName : '' };
+    if (typeof windowKey === 'string' && /^[a-f0-9]{64}$/.test(windowKey)) entry.windowKey = windowKey;
+    return entry;
   }
   if (typeof url !== 'string' || !URL.canParse(url)) return null;
   return { kind: 'web', name, directory, url };
@@ -68,6 +70,21 @@ export function createRecentStore(host = window) {
       save((read() ?? []).filter((item) => !sameProject(item, project)));
     }
   };
+}
+
+export async function loadStartupProject(api, store) {
+  const initial = await api('config');
+  const last = initial.project.startup && store.list()[0];
+  if (!last) return { config: initial };
+  try {
+    const config = await api('project', { ...last, restoreFrom: initial.project.id });
+    return { config };
+  } catch (error) {
+    // A concurrent project change or a lost response may have already resolved startup.
+    const config = await api('config').catch(() => initial);
+    if (config.project.id !== initial.project.id) return { config };
+    return { config, retry: last, message: error.message };
+  }
 }
 
 function normalize(text) {

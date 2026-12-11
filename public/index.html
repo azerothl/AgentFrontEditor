@@ -18,7 +18,7 @@
     </div>
     <span class="header-divider"></span>
     <button class="project-switch" id="project-switch" type="button" aria-label="Changer de projet" title="Changer de projet" aria-haspopup="dialog" aria-controls="project-dialog">
-      <span data-icon="folder"></span><span id="header-project">Atelier</span><span data-icon="chevrons"></span>
+      <span data-icon="folder"></span><span id="header-project">Chargement…</span><span data-icon="chevrons"></span>
     </button>
     <div class="header-actions">
       <span class="agent-status" id="agent-status" role="status"><i></i><span>Connexion à l’agent</span></span>
@@ -30,10 +30,10 @@
   <main class="workspace">
     <aside class="structure pane" aria-label="Structure de la page">
       <div class="project-summary">
-        <div class="project-monogram" id="project-monogram">A</div>
+        <div class="project-monogram" id="project-monogram">…</div>
         <div class="project-info">
-          <strong id="project-name">Atelier</strong>
-          <span id="project-kind">Projet de démonstration</span>
+          <strong id="project-name">Ouverture du projet…</strong>
+          <span id="project-kind"></span>
         </div>
         <span class="project-live" aria-hidden="true"></span>
       </div>
@@ -59,7 +59,7 @@
         </div>
         <form class="location" id="location" aria-label="Adresse de l’aperçu">
           <span id="location-icon" data-icon="globe"></span>
-          <input id="route" type="text" aria-label="Chemin de la page" title="Saisissez un chemin et appuyez sur Entrée" value="/demo/">
+          <input id="route" type="text" aria-label="Chemin de la page" title="Saisissez un chemin et appuyez sur Entrée">
           <button class="icon-button" type="button" id="refresh" title="Recharger l’aperçu" aria-label="Recharger l’aperçu"><span data-icon="refresh"></span></button>
         </form>
         <div class="tool-group viewport-group" id="viewport-group" role="group" aria-label="Taille de l’aperçu">
@@ -71,7 +71,7 @@
       </div>
       <div class="canvas-stage">
         <div class="preview-frame" id="preview-frame" data-viewport="desktop">
-          <div class="preview-chrome" aria-hidden="true"><span></span><span></span><span></span><div id="preview-caption">Atelier</div></div>
+          <div class="preview-chrome" aria-hidden="true"><span></span><span></span><span></span><div id="preview-caption"></div></div>
           <iframe id="preview" title="Aperçu interactif du projet" sandbox="allow-scripts allow-same-origin allow-forms allow-popups-to-escape-sandbox"></iframe>
           <div id="native-preview" class="native-preview" hidden></div>
           <div class="preview-state" id="preview-state" role="status">
