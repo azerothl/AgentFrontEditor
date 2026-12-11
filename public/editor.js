@@ -1,6 +1,8 @@
 import { icon, installIcons } from './icons.js';
 import { setupSettings } from './settings.js';
 import { createNativePreview } from './native-preview.js';
+import { setupFolderPicker } from './folder-picker.js';
+import { createRecentStore, setupRecentProjects } from './recent-projects.js';
 
 const byId = (id) => document.getElementById(id);
 const make = (tag, className, value) => {
@@ -31,7 +33,19 @@ let toastTimer;
 let nativeCaptureId = 0;
 let windowListId = 0;
 let windowListPending = false;
+let preferredProcess = '';
 let nativeRenderError;
+
+const recentStore = createRecentStore();
+const renderRecentProjects = setupRecentProjects({
+  store: recentStore,
+  currentProject: () => state.project,
+  onOpen(project) {
+    if (project.kind === 'native') showProjectForm(project);
+    else if (project.directory === state.project?.directory && project.url === state.project.url) projectDialog.close();
+    else openProject({ directory: project.directory, url: project.url }, project);
+  }
+});
 
 const nativePreview = createNativePreview({
   container: byId('native-preview'),
@@ -234,7 +248,7 @@ function isNative() {
 }
 
 function isDemo() {
-  return Boolean(state.project?.demo || state.project?.isDemo || state.project?.route?.startsWith('/demo/'));
+  return Boolean(state.project?.demo);
 }
 
 function elementIcon(element) {
@@ -415,8 +429,8 @@ function updateComposer() {
     : !state.agentAvailable && state.project ? 'Vérifiez la configuration du fournisseur dans les paramètres.'
     : isNative() ? 'Recompilez ou relancez votre application pour afficher les changements.'
     : 'L’agent peut modifier les fichiers du projet ouvert.';
-  byId('open-project').disabled = state.busy;
-  byId('project-switch').disabled = state.busy;
+  byId('open-project').disabled = state.busy || state.projectBusy;
+  byId('project-switch').disabled = state.busy || state.projectBusy;
   byId('open-settings').disabled = state.busy;
   byId('composer-settings').disabled = state.busy;
 }
@@ -435,14 +449,35 @@ function reportField(id, message) {
   field.hidden = !message;
 }
 
-function showProjectDialog() {
+function setProjectView(recent) {
+  windowListId++;
+  windowListPending = false;
   reportField('project-error', '');
-  byId('directory').value = state.project && !isDemo() ? state.project.directory : '';
-  byId('project-url').value = state.project && !isDemo() && !isNative() ? state.project.url : '';
-  const kind = isNative() ? 'native' : 'web';
+  byId('open-project-title').textContent = recent ? 'Changer de projet' : 'Ouvrir un projet';
+  byId('project-description').hidden = recent;
+  byId('recent-projects').hidden = !recent;
+  byId('add-project').hidden = !recent;
+  byId('project-form').hidden = recent;
+  byId('confirm-project').hidden = recent;
+  byId('show-recent-projects').hidden = recent || !recentStore.list().length;
+  if (!projectDialog.open) projectDialog.showModal();
+  projectDialog.scrollTop = 0;
+}
+
+function showRecentProjects() {
+  setProjectView(true);
+  renderRecentProjects();
+}
+
+function showProjectForm(project) {
+  const kind = project?.kind === 'native' ? 'native' : 'web';
+  byId('directory').value = project?.directory || '';
+  byId('project-url').value = project?.url || '';
+  preferredProcess = project?.processName || '';
   projectDialog.querySelector('[name="project-kind"][value="' + kind + '"]').checked = true;
-  projectDialog.showModal();
-  setProjectKind();
+  setProjectView(false);
+  setProjectKind(project?.windowId);
+  byId('directory').focus({ preventScroll: true });
 }
 
 function projectKind() {
@@ -454,11 +489,15 @@ function updateProjectButtons() {
   byId('confirm-project').disabled = state.projectBusy ||
     (isNativeChoice && (windowListPending || !byId('native-window').value));
   byId('open-demo').disabled = state.projectBusy;
+  byId('add-project').disabled = state.projectBusy;
+  byId('show-recent-projects').disabled = state.projectBusy;
+  byId('recent-projects').inert = state.projectBusy;
+  byId('browse-directory').disabled = state.projectBusy;
   byId('refresh-native-windows').disabled = windowListPending || state.projectBusy;
   projectDialog.querySelectorAll('[name="project-kind"]').forEach((input) => { input.disabled = state.projectBusy; });
 }
 
-function setProjectKind() {
+function setProjectKind(windowId = '') {
   const native = projectKind() === 'native';
   byId('project-description').textContent = native
     ? 'Choisissez une fenêtre déjà ouverte et le dossier de son code source.'
@@ -469,7 +508,7 @@ function setProjectKind() {
   byId('native-window').disabled = !native;
   reportField('project-error', '');
   if (native) {
-    loadNativeWindows(isNative() ? state.project.windowId : '');
+    loadNativeWindows(windowId);
   } else {
     windowListId++;
     windowListPending = false;
@@ -492,12 +531,21 @@ async function loadNativeWindows(previous = byId('native-window').value) {
     if (request !== windowListId) return;
     list.replaceChildren(new Option('Choisir une fenêtre', ''), ...windows.map((entry) => {
       const label = entry.processName ? entry.title + ' · ' + entry.processName : entry.title;
-      return new Option(label, entry.id);
+      const option = new Option(label, entry.id);
+      option.dataset.process = entry.processName || '';
+      return option;
     }));
-    if (windows.some((entry) => entry.id === previous)) list.value = previous;
+    const matches = preferredProcess ? windows.filter((entry) => entry.processName === preferredProcess) : [];
+    if (matches.some((entry) => entry.id === previous)) list.value = previous;
+    else if (matches.length === 1) list.value = matches[0].id;
     status.textContent = windows.length
       ? 'Les fenêtres réduites ou masquées ne figurent pas dans la liste.'
       : 'Ouvrez une fenêtre de l’application, puis actualisez la liste.';
+    if (preferredProcess && !list.value) {
+      status.textContent = matches.length
+        ? 'Plusieurs fenêtres correspondent à ce projet. Choisissez celle à inspecter.'
+        : 'Aucune fenêtre de ' + preferredProcess + ' détectée. Lancez l’application puis actualisez la liste.';
+    }
   } catch (error) {
     if (request !== windowListId) return;
     list.replaceChildren(new Option('Choisir une fenêtre', ''));
@@ -512,17 +560,20 @@ async function loadNativeWindows(previous = byId('native-window').value) {
   }
 }
 
-async function openProject(body) {
+async function openProject(body, recent) {
   if (state.projectBusy) return;
   state.projectBusy = true;
   updateProjectButtons();
+  updateComposer();
   reportField('project-error', '');
   try {
     const config = await api('project', body);
+    recentStore.remember(config.project);
     setProject(config.project);
     updateAgent(config);
     projectDialog.close();
   } catch (error) {
+    if (recent && projectDialog.open) showProjectForm(recent);
     reportField('project-error', error.message);
   } finally {
     state.projectBusy = false;
@@ -747,10 +798,18 @@ byId('toggle-tree').addEventListener('click', () => {
   button.setAttribute('aria-expanded', String(!container.hidden));
 });
 byId('clear-selection').addEventListener('click', clearSelection);
-byId('project-switch').addEventListener('click', showProjectDialog);
-byId('open-project').addEventListener('click', showProjectDialog);
+byId('project-switch').addEventListener('click', () => {
+  if (recentStore.list().length) showRecentProjects();
+  else showProjectForm(isDemo() ? null : state.project);
+});
+byId('open-project').addEventListener('click', () => showProjectForm(isDemo() ? null : state.project));
+byId('show-recent-projects').addEventListener('click', showRecentProjects);
+byId('add-project').addEventListener('click', () => showProjectForm());
 byId('open-demo').addEventListener('click', () => openProject({ demo: true }));
-byId('native-window').addEventListener('change', updateProjectButtons);
+byId('native-window').addEventListener('change', (event) => {
+  preferredProcess = event.target.selectedOptions[0]?.dataset.process || '';
+  updateProjectButtons();
+});
 byId('refresh-native-windows').addEventListener('click', () => loadNativeWindows());
 projectDialog.addEventListener('change', (event) => {
   if (event.target.name === 'project-kind') setProjectKind();
@@ -798,10 +857,12 @@ window.addEventListener('keydown', (event) => {
 
 installIcons();
 setupSettings({ api, onChange: updateAgent });
+setupFolderPicker({ api, field: byId('directory'), trigger: byId('browse-directory') });
 updateComposer();
 try {
   const config = await api('config');
   updateAgent(config);
+  recentStore.remember(config.project, { initial: true });
   setProject(config.project);
 } catch (error) {
   updateAgent({ agentAvailable: false });

@@ -17,12 +17,12 @@
       <span>AgentFront<span class="brand-accent">Editor</span></span>
     </div>
     <span class="header-divider"></span>
-    <button class="project-switch" id="project-switch" type="button" aria-label="Changer de projet" title="Changer de projet">
+    <button class="project-switch" id="project-switch" type="button" aria-label="Changer de projet" title="Changer de projet" aria-haspopup="dialog" aria-controls="project-dialog">
       <span data-icon="folder"></span><span id="header-project">Atelier</span><span data-icon="chevrons"></span>
     </button>
     <div class="header-actions">
       <span class="agent-status" id="agent-status" role="status"><i></i><span>Connexion à l’agent</span></span>
-      <button class="button button-outline" id="open-project" type="button"><span data-icon="folder-open"></span>Ouvrir un projet</button>
+      <button class="button button-outline" id="open-project" type="button" aria-haspopup="dialog" aria-controls="project-dialog"><span data-icon="folder-open"></span>Ouvrir un projet</button>
       <button class="icon-button settings-trigger" id="open-settings" type="button" aria-label="Paramètres d’AgentFrontEditor" title="Paramètres"><span data-icon="settings"></span></button>
     </div>
   </header>
@@ -119,14 +119,28 @@
   </main>
 
   <dialog id="project-dialog" class="dialog project-dialog" aria-labelledby="open-project-title">
+    <div class="dialog-heading"><div><h2 id="open-project-title">Ouvrir un projet</h2><p id="project-description">Indiquez le dossier source et l’adresse de votre serveur de développement.</p></div><button class="icon-button" data-close="project-dialog" type="button" aria-label="Fermer"><span data-icon="x"></span></button></div>
+    <section id="recent-projects" aria-labelledby="recent-title" hidden>
+      <div class="recent-filter">
+        <span data-icon="search"></span>
+        <input type="search" id="recent-search" placeholder="Nom ou chemin du projet…" aria-label="Rechercher un projet ou un dossier" autocomplete="off" spellcheck="false">
+      </div>
+      <h3 id="recent-title">Projets récents</h3>
+      <ul id="recent-project-list" aria-labelledby="recent-title"></ul>
+      <p class="recent-empty" id="recent-empty" role="status" hidden></p>
+      <p class="project-field-status" id="recent-storage-note" hidden>Stockage du navigateur indisponible. Cette liste sera perdue à l’actualisation.</p>
+    </section>
     <form id="project-form">
-      <div class="dialog-heading"><div><h2 id="open-project-title">Ouvrir un projet</h2><p id="project-description">Indiquez le dossier source et l’adresse de votre serveur de développement.</p></div><button class="icon-button" data-close="project-dialog" type="button" aria-label="Fermer"><span data-icon="x"></span></button></div>
+      <button type="button" class="button button-quiet" id="show-recent-projects" hidden><span data-icon="history"></span>Projets récents<span data-icon="chevron-right"></span></button>
       <div class="project-types" role="radiogroup" aria-label="Type de projet">
         <label class="project-type"><input name="project-kind" type="radio" value="web" checked><span data-icon="globe"></span><span><strong>Projet web</strong><small>Serveur local</small></span></label>
         <label class="project-type"><input name="project-kind" type="radio" value="native"><span data-icon="monitor"></span><span><strong>Application Windows</strong><small>Fenêtre déjà ouverte</small></span></label>
       </div>
       <label for="directory">Dossier source</label>
-      <input id="directory" name="directory" placeholder="D:\dev\mon-projet" required>
+      <div class="source-directory-field">
+        <input id="directory" name="directory" placeholder="D:\dev\mon-projet" required>
+        <button class="button button-outline" id="browse-directory" type="button" aria-haspopup="dialog" aria-controls="folder-dialog"><span data-icon="folder-open"></span>Parcourir…</button>
+      </div>
       <div id="web-project-fields">
         <label for="project-url">Adresse de l’aperçu</label>
         <input id="project-url" name="url" type="url" placeholder="http://localhost:5173" required>
@@ -141,9 +155,38 @@
         </div>
         <p id="native-window-status" class="project-field-status" role="status">Lancez l’application avant de choisir sa fenêtre.</p>
       </div>
-      <p class="dialog-error" role="alert" id="project-error" hidden></p>
-      <div class="dialog-actions"><button class="button button-quiet" id="open-demo" type="button">Ouvrir la démo</button><button class="button button-primary" id="confirm-project" type="submit">Ouvrir le projet</button></div>
     </form>
+    <p class="dialog-error" role="alert" id="project-error" hidden></p>
+    <div class="dialog-actions">
+      <button class="button button-quiet" id="open-demo" type="button">Ouvrir la démo</button>
+      <button class="button button-primary" id="add-project" type="button" hidden><span data-icon="plus"></span>Ajouter un projet</button>
+      <button class="button button-primary" id="confirm-project" type="submit" form="project-form">Ouvrir le projet</button>
+    </div>
+  </dialog>
+
+  <dialog id="folder-dialog" class="dialog folder-dialog" aria-labelledby="folder-title">
+    <div class="folder-chooser">
+      <header class="folder-heading">
+        <span class="folder-heading-icon" data-icon="folder-open"></span>
+        <h2 id="folder-title">Choisir le dossier source</h2>
+        <button class="icon-button" data-close="folder-dialog" type="button" aria-label="Fermer l’explorateur"><span data-icon="x"></span></button>
+      </header>
+      <div class="folder-browser">
+        <nav class="folder-places" aria-label="Emplacements" id="folder-places"></nav>
+        <div class="folder-content">
+          <div class="folder-pathbar">
+            <button type="button" class="icon-button" id="parent-folder" aria-label="Dossier parent" title="Dossier parent" disabled><span data-icon="arrow-up"></span></button>
+            <nav class="folder-breadcrumb" id="folder-breadcrumb" aria-label="Chemin du dossier"></nav>
+          </div>
+          <p class="folder-notice" id="folder-notice" role="status" hidden></p>
+          <ul class="folder-entries" id="folder-entries" aria-label="Sous-dossiers" aria-busy="false"></ul>
+        </div>
+      </div>
+      <footer class="folder-footer">
+        <button type="button" class="button button-quiet" data-close="folder-dialog">Annuler</button>
+        <button type="button" class="button button-primary" id="choose-folder" disabled>Choisir ce dossier</button>
+      </footer>
+    </div>
   </dialog>
 
   <dialog id="source-dialog" class="dialog">

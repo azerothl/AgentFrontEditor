@@ -7,6 +7,7 @@ import { readFile, realpath, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { applyRequest, findAgent } from './lib/agent.mjs';
+import { browseDirectories, DirectoryError } from './lib/directories.mjs';
 import { runHttpAgent, testHttpProvider } from './lib/http-agent.mjs';
 import { findNativeWindow, listNativeWindows, NativeWindowError, nativeSnapshot } from './lib/native.mjs';
 import {
@@ -156,11 +157,14 @@ function providerError(error, settings) {
   return redactSecrets(error?.message || 'Une erreur est survenue pendant la connexion.', settings);
 }
 
-async function api(request, response, pathname) {
+async function api(request, response, url) {
   verifyApiRequest(request);
-  const requestKey = `${request.method} ${pathname}`;
+  const requestKey = `${request.method} ${url.pathname}`;
   if (requestKey === 'GET /api/config') {
     return json(response, 200, { project: describeProject(), ...describeAgent(settingsStore.read(), cli) });
+  }
+  if (requestKey === 'GET /api/directories') {
+    return json(response, 200, await browseDirectories(root, url.searchParams.get('path')));
   }
   if (requestKey === 'GET /api/settings') {
     return json(response, 200, describeSettings(settingsStore.read(), cli));
@@ -277,7 +281,7 @@ async function editorRequest(request, response) {
     const allowed = new Set([`${host}:${editorPort}`, `localhost:${editorPort}`]);
     if (!allowed.has(request.headers.host)) throw new RequestError(403, 'Utilise l’adresse locale d’AgentFrontEditor.');
     const url = new URL(request.url, `http://${host}:${editorPort}`);
-    if (url.pathname.startsWith('/api/')) return await api(request, response, url.pathname);
+    if (url.pathname.startsWith('/api/')) return await api(request, response, url);
     if (!['GET', 'HEAD'].includes(request.method)) throw new RequestError(405, 'Méthode non autorisée.');
     const pathname = decodeURIComponent(url.pathname);
     const resolved = path.resolve(publicRoot, `.${pathname.endsWith('/') ? `${pathname}index.html` : pathname}`);
@@ -301,7 +305,7 @@ async function editorRequest(request, response) {
     file.pipe(response);
   } catch (error) {
     if (response.headersSent) return response.destroy();
-    if (!(error instanceof RequestError || error instanceof SettingsError || error instanceof NativeWindowError)) console.error(error);
+    if (!(error instanceof RequestError || error instanceof DirectoryError || error instanceof SettingsError || error instanceof NativeWindowError)) console.error(error);
     json(response, error.status ?? 500, { error: error.status ? error.message : 'AgentFrontEditor a rencontré une erreur.' });
   }
 }

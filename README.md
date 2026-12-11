@@ -14,15 +14,24 @@ Ouvrez [AgentFrontEditor](http://127.0.0.1:4173). Le projet de démonstration **
 
 ## Modifier un projet
 
-1. Démarrez le serveur de développement du projet. Dans AgentFrontEditor, cliquez sur **Ouvrir un projet → Projet web** et renseignez le dossier de son code source et son URL locale, par exemple `http://localhost:5173`.
+1. Démarrez le serveur de développement du projet. Dans AgentFrontEditor, cliquez sur **Ouvrir un projet → Projet web**, choisissez le dossier source avec **Parcourir…**, puis renseignez l’URL locale, par exemple `http://localhost:5173`.
 2. Cliquez sur un bouton, un champ ou tout autre élément de l’aperçu en mode **Inspecter** (`V`), ou tracez une zone en mode **Sélectionner une zone** (`R`). Le mode **Interagir** (`H`) permet d’utiliser les contrôles de la page, par exemple pour ouvrir une boîte de dialogue avant de sélectionner un de ses champs.
 3. Vérifiez le fichier affiché dans **Sélection**. Cliquez sur son chemin pour corriger l’association ou choisir un fichier manuellement.
 4. Décrivez le changement et envoyez-le à l’agent. AgentFrontEditor affiche sa réponse et les fichiers modifiés, puis recharge l’aperçu. Vérifiez les changements avec les outils habituels du projet, par exemple `git diff` dans un dépôt Git.
 
+## Retrouver un projet
+
+Cliquez sur le nom du projet dans la barre du haut pour afficher les **Projets récents**. Vous pouvez aussi y accéder depuis **Ouvrir un projet**. Recherchez un nom ou un chemin, puis cliquez sur le résultat ou appuyez sur Entrée pour ouvrir le premier de la liste.
+
+- Pour un projet web, redémarrez son serveur de développement si nécessaire. L’éditeur réutilise la dernière adresse saisie pour ce dossier.
+- Pour une application Windows, le dossier est déjà renseigné. Vérifiez la fenêtre proposée ou choisissez-en une, puis cliquez sur **Ouvrir le projet**.
+
+Le navigateur conserve les 20 derniers projets pour cette adresse d’AgentFrontEditor. Il enregistre le dossier et l’URL complète saisie ou le nom du processus Windows. La croix d’une ligne retire uniquement ce raccourci. Les fichiers restent sur le disque.
+
 ## Inspecter une application Windows
 
 1. Lancez votre application dans la session de bureau Windows où tourne AgentFrontEditor et gardez sa fenêtre ouverte.
-2. Cliquez sur **Ouvrir un projet → Application Windows**. Indiquez le dossier source et sélectionnez la fenêtre à inspecter.
+2. Cliquez sur **Ouvrir un projet → Application Windows**. Choisissez le dossier source avec **Parcourir…**, puis sélectionnez la fenêtre à inspecter.
 3. Sélectionnez un contrôle dans la capture ou dans **Structure**. Vous pouvez aussi tracer une zone. Vérifiez le fichier source proposé ou associez-le manuellement.
 4. Envoyez votre demande à l’agent. Recompilez ou relancez l’application si nécessaire, puis utilisez **Actualiser** pour reprendre une capture. Si la relance crée une nouvelle fenêtre, sélectionnez-la de nouveau dans **Ouvrir un projet**.
 
