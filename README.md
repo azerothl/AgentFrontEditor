@@ -1,0 +1,53 @@
+# AgentFrontEditor
+
+AgentFrontEditor ouvre l’interface d’un projet local et permet de demander des modifications à un agent en désignant l’élément concerné dans l’aperçu.
+
+## Démarrer
+
+AgentFrontEditor requiert Node.js 22 ou une version ultérieure. Pour appliquer des modifications, choisissez un fournisseur dans **Paramètres**.
+
+```sh
+npm start
+```
+
+Ouvrez [AgentFrontEditor](http://127.0.0.1:4173). Le projet de démonstration **Atelier** se charge au premier démarrage. AgentFrontEditor écoute en local et ne nécessite aucune installation de dépendances npm.
+
+## Modifier un projet
+
+1. Démarrez le serveur de développement du projet. Dans AgentFrontEditor, cliquez sur **Ouvrir un projet → Projet web** et renseignez le dossier de son code source et son URL locale, par exemple `http://localhost:5173`.
+2. Cliquez sur un bouton, un champ ou tout autre élément de l’aperçu en mode **Inspecter** (`V`), ou tracez une zone en mode **Sélectionner une zone** (`R`). Le mode **Interagir** (`H`) permet d’utiliser les contrôles de la page, par exemple pour ouvrir une boîte de dialogue avant de sélectionner un de ses champs.
+3. Vérifiez le fichier affiché dans **Sélection**. Cliquez sur son chemin pour corriger l’association ou choisir un fichier manuellement.
+4. Décrivez le changement et envoyez-le à l’agent. AgentFrontEditor affiche sa réponse et les fichiers modifiés, puis recharge l’aperçu. Vérifiez les changements avec les outils habituels du projet, par exemple `git diff` dans un dépôt Git.
+
+## Inspecter une application Windows
+
+1. Lancez votre application dans la session de bureau Windows où tourne AgentFrontEditor et gardez sa fenêtre ouverte.
+2. Cliquez sur **Ouvrir un projet → Application Windows**. Indiquez le dossier source et sélectionnez la fenêtre à inspecter.
+3. Sélectionnez un contrôle dans la capture ou dans **Structure**. Vous pouvez aussi tracer une zone. Vérifiez le fichier source proposé ou associez-le manuellement.
+4. Envoyez votre demande à l’agent. Recompilez ou relancez l’application si nécessaire, puis utilisez **Actualiser** pour reprendre une capture. Si la relance crée une nouvelle fenêtre, sélectionnez-la de nouveau dans **Ouvrir un projet**.
+
+La capture est un aperçu statique. Utilisez la fenêtre Windows pour modifier son état avant de reprendre une capture. L’inspection dépend de ce que l’application expose à Windows UI Automation. Les contrôles personnalisés peuvent être sélectionnés par zone. Pour faciliter le lien avec le code, attribuez un identifiant stable au contrôle, par exemple `AutomationProperties.AutomationId` en WPF ou la propriété `Name` côté WinForms. [Propriété AutomationId](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/use-the-automationid-property)
+
+## Fournisseurs
+
+Ouvrez **Paramètres → Fournisseurs**, sélectionnez le moteur, renseignez ses champs et enregistrez. **Tester la connexion** vérifie la présence d’un CLI ou interroge la liste des modèles d’une API compatible.
+
+- **Codex** utilise Codex CLI et son compte connecté avec `codex login`. Le modèle est facultatif. En cas de rejet du modèle par le catalogue du compte avant toute action, AgentFrontEditor essaie une fois avec `gpt-5.6-luna`.
+- **Claude Code** utilise le CLI installé en local et son compte connecté avec `claude auth login`. Utilisez une version récente du CLI. Le modèle est facultatif. [Référence Claude Code CLI](https://code.claude.com/docs/en/cli-reference)
+- **API compatible OpenAI** accepte une URL de base telle que `https://api.openai.com/v1`, un identifiant de modèle et une clé API. La clé est facultative pour une passerelle personnalisée qui accepte les requêtes sans authentification. [Appels d’outils OpenAI](https://developers.openai.com/api/docs/guides/function-calling)
+- **Modèle local** accepte un serveur local tel qu’Ollama (`http://127.0.0.1:11434/v1`) ou LM Studio (`http://127.0.0.1:1234/v1`). Choisissez un modèle installé qui accepte les appels d’outils. [Compatibilité Ollama](https://docs.ollama.com/api/openai-compatibility), [Compatibilité LM Studio](https://lmstudio.ai/docs/developer/openai-compat/tools)
+
+Les fournisseurs HTTP utilisent Chat Completions avec des appels d’outils pour rechercher, lire et modifier les fichiers source existants du projet. Le fournisseur reçoit les extraits de code consultés pendant la demande.
+
+## Skills de design
+
+Dans **Paramètres → Skills de design**, cliquez sur **Ajouter un skill**. Sélectionnez un fichier `SKILL.md` ou collez des consignes Markdown autonomes. AgentFrontEditor reprend le nom et la description de l’en-tête du fichier, s’ils sont disponibles. Vous pouvez activer, désactiver ou supprimer chaque skill. Les consignes actives sont ajoutées au contexte de chaque demande, quel que soit le fournisseur.
+
+Les paramètres sont communs aux projets ouverts dans cette installation. Les clés des fournisseurs HTTP sont enregistrées côté serveur dans le fichier de configuration local, en clair et avec les permissions du compte. L’interface indique qu’une clé est présente et permet de la remplacer ou de l’effacer.
+
+## Compatibilité
+
+- L’aperçu accepte les serveurs HTTP ou HTTPS en boucle locale. Il passe par un proxy qui injecte la sélection visuelle et relaie les assets et les WebSockets de développement. Les sites qui ont besoin de leurs cookies de session ou d’en-têtes d’authentification peuvent demander un mode d’aperçu adapté.
+- La recherche de source utilise des indices du DOM. Pour annoter un élément dont le fichier est difficile à retrouver, vous pouvez définir `data-fe-source="src/App.tsx"` et, si elle est stable, `data-fe-line="42"` sur l’élément dans votre projet.
+- Le dossier de paramètres par défaut est `%LOCALAPPDATA%/FrontEditor` sous Windows et `$XDG_CONFIG_HOME/fronteditor` ou `~/.config/fronteditor` ailleurs. Vous pouvez le choisir avec `FRONTEDITOR_SETTINGS_DIR`.
+- Définissez `PORT` pour changer le port de l’éditeur. Pour un CLI installé hors du `PATH`, indiquez le chemin de son exécutable avec `FRONTEDITOR_CODEX_PATH` ou `FRONTEDITOR_CLAUDE_PATH`. Les variables `FRONTEDITOR_CODEX_MODEL` et `FRONTEDITOR_CLAUDE_MODEL` définissent le modèle CLI si le champ correspondant est vide.

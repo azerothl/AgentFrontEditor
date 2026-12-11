@@ -1,0 +1,809 @@
+import { icon, installIcons } from './icons.js';
+import { setupSettings } from './settings.js';
+import { createNativePreview } from './native-preview.js';
+
+const byId = (id) => document.getElementById(id);
+const make = (tag, className, value) => {
+  const node = document.createElement(tag);
+  if (className) node.className = className;
+  if (value) node.textContent = value;
+  return node;
+};
+
+const preview = byId('preview');
+const projectDialog = byId('project-dialog');
+const sourceDialog = byId('source-dialog');
+const requestInput = byId('request');
+const modes = {
+  inspect: { icon: 'cursor', hint: 'Cliquez pour sélectionner un élément' },
+  region: { icon: 'scan', hint: 'Tracez un rectangle pour sélectionner une zone' },
+  interact: { icon: 'hand', hint: 'Utilisez les contrôles de la page' }
+};
+const shortcuts = { v: 'inspect', r: 'region', h: 'interact' };
+const state = {
+  project: null, previewOrigin: null, currentUrl: null, mode: 'inspect',
+  elements: [], selection: null, source: null, resolving: false, resolutionId: 0,
+  agentAvailable: false, agentName: 'Codex', provider: 'codex', skillCount: 0, settingsRevision: null,
+  busy: false, projectBusy: false, capturing: false, nativeAutomation: null, history: [], pendingTarget: null
+};
+let previewTimer;
+let toastTimer;
+let nativeCaptureId = 0;
+let windowListId = 0;
+let windowListPending = false;
+let nativeRenderError;
+
+const nativePreview = createNativePreview({
+  container: byId('native-preview'),
+  onSelect: chooseSelection,
+  onError: (message) => { nativeRenderError = message; }
+});
+
+async function api(path, body) {
+  const headers = {};
+  if (state.project?.id) headers['X-FrontEditor-Project'] = state.project.id;
+  if (body !== undefined) headers['Content-Type'] = 'application/json';
+  const options = body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) };
+  const response = await fetch('/api/' + path, options);
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Le serveur n’a pas pu traiter la demande.');
+  return data;
+}
+
+function sendToPreview(message) {
+  if (state.previewOrigin) preview.contentWindow?.postMessage(message, state.previewOrigin);
+}
+
+function setMode(mode) {
+  if (!modes[mode] || (isNative() && mode === 'interact')) return;
+  state.mode = mode;
+  document.querySelectorAll('[data-mode]').forEach((button) => {
+    const active = button.dataset.mode === mode;
+    button.classList.toggle('active', active);
+    button.setAttribute('aria-pressed', active);
+  });
+  byId('mode-icon').replaceWith(Object.assign(icon(modes[mode].icon), { id: 'mode-icon' }));
+  byId('mode-hint').textContent = isNative() && mode === 'inspect'
+    ? 'Cliquez pour sélectionner un contrôle Windows'
+    : modes[mode].hint;
+  if (isNative()) nativePreview.setMode(mode);
+  else sendToPreview({ type: 'fronteditor:mode', mode });
+}
+
+function handleShortcut(key) {
+  if (shortcuts[key]) setMode(shortcuts[key]);
+  if (key === 'escape') {
+    setMode('inspect');
+    clearSelection();
+  }
+}
+
+function showPreviewState(message, status = 'loading') {
+  const overlay = byId('preview-state');
+  overlay.hidden = !message;
+  overlay.dataset.state = status;
+  overlay.querySelector('p').textContent = message || '';
+}
+
+function clearSelection() {
+  state.resolutionId++;
+  state.selection = null;
+  state.source = null;
+  state.resolving = false;
+  state.pendingTarget = null;
+  if (isNative()) nativePreview.clear();
+  else sendToPreview({ type: 'fronteditor:clear' });
+  renderSelection();
+  renderTree();
+}
+
+function loadPreview(url, preserveSelection = false) {
+  state.pendingTarget = preserveSelection && state.selection?.type !== 'region'
+    ? state.selection?.selector : null;
+  if (!state.pendingTarget) {
+    clearSelection();
+  } else {
+    state.resolutionId++;
+    state.source = null;
+    state.resolving = true;
+    renderSelection();
+  }
+  state.currentUrl = url;
+  byId('route').value = url.pathname + url.search + url.hash;
+  state.elements = [];
+  renderTree();
+  preview.src = url.href;
+  clearTimeout(previewTimer);
+  showPreviewState('Chargement de l’aperçu…');
+  previewTimer = setTimeout(() => {
+    showPreviewState('L’aperçu ne répond pas. Vérifiez le serveur local et rechargez la page.', 'error');
+    if (state.pendingTarget) clearSelection();
+  }, 10000);
+}
+
+async function loadNativePreview(preserveSelection = false) {
+  const captureId = ++nativeCaptureId;
+  const target = preserveSelection && state.selection?.type !== 'region' ? state.selection?.selector : null;
+  state.capturing = true;
+  updateComposer();
+  showPreviewState('Capture de la fenêtre Windows…');
+  if (!target) clearSelection();
+  try {
+    const snapshot = await api('native/snapshot');
+    if (captureId !== nativeCaptureId) return;
+    nativeRenderError = '';
+    const loaded = await nativePreview.render(snapshot);
+    if (captureId !== nativeCaptureId) return;
+    if (!loaded) throw new Error(nativeRenderError || 'La capture de la fenêtre est illisible.');
+    state.elements = Array.isArray(snapshot.elements) ? snapshot.elements.filter((element) => element.selector) : [];
+    state.nativeAutomation = snapshot.automationAvailable ?? null;
+    byId('route').value = snapshot.title || state.project.title;
+    byId('viewport-size').textContent = snapshot.width + ' × ' + snapshot.height + ' px';
+    byId('tree-page').textContent = snapshot.truncated ? 'Structure partielle' : 'Fenêtre Windows';
+    showPreviewState('');
+    const restored = target && state.elements.find((element) => element.selector === target);
+    if (restored) {
+      state.source = null;
+      nativePreview.selectTarget(restored.selector, { emit: false });
+      chooseSelection(restored);
+    } else {
+      clearSelection();
+      if (!state.elements.length) setMode('region');
+    }
+    renderTree();
+  } catch (error) {
+    if (captureId !== nativeCaptureId) return;
+    state.elements = [];
+    nativePreview.hide();
+    byId('viewport-size').textContent = '';
+    showPreviewState(error.message, 'error');
+    clearSelection();
+  } finally {
+    if (captureId === nativeCaptureId) {
+      state.capturing = false;
+      updateComposer();
+    }
+  }
+}
+
+function refreshPreview(preserveSelection = true) {
+  if (isNative()) loadNativePreview(preserveSelection);
+  else if (state.currentUrl) loadPreview(state.currentUrl, preserveSelection);
+}
+
+function updateAgent({ agentAvailable, agentName, provider, skillCount, settingsRevision }) {
+  state.agentAvailable = Boolean(agentAvailable);
+  state.agentName = agentName || state.agentName;
+  state.provider = provider || state.provider;
+  state.skillCount = skillCount ?? state.skillCount;
+  state.settingsRevision = settingsRevision ?? state.settingsRevision;
+  const indicator = byId('agent-status');
+  indicator.dataset.state = agentAvailable ? 'available' : 'unavailable';
+  indicator.lastElementChild.textContent = state.agentName + (agentAvailable ? ' configuré' : ' à configurer');
+  updateComposer();
+}
+
+function setProject(project) {
+  clearTimeout(previewTimer);
+  nativeCaptureId++;
+  state.capturing = false;
+  state.nativeAutomation = null;
+  nativePreview.hide();
+  state.project = project;
+  const native = isNative();
+  const url = native ? null : new URL(project.previewUrl);
+  state.previewOrigin = url?.origin || null;
+  state.currentUrl = null;
+  state.elements = [];
+  byId('canvas').dataset.previewKind = native ? 'native' : 'web';
+  preview.hidden = native;
+  byId('viewport-group').hidden = native;
+  byId('native-toolbar-label').hidden = !native;
+  byId('viewport-size').textContent = '';
+  byId('location-icon').replaceWith(Object.assign(icon(native ? 'monitor' : 'globe'), { id: 'location-icon' }));
+  const routeField = byId('route');
+  routeField.readOnly = native;
+  routeField.title = native ? 'Fenêtre Windows sélectionnée' : 'Saisissez un chemin et appuyez sur Entrée';
+  routeField.setAttribute('aria-label', native ? 'Fenêtre sélectionnée' : 'Chemin de la page');
+  byId('refresh').title = native ? 'Reprendre une capture de la fenêtre' : 'Recharger l’aperçu';
+  byId('header-project').textContent = project.name;
+  byId('project-name').textContent = project.name;
+  byId('project-kind').textContent = native ? 'Application Windows' : isDemo() ? 'Projet de démonstration' : 'Projet local';
+  byId('project-monogram').textContent = Array.from(project.name)[0]?.toUpperCase() || 'P';
+  byId('preview-caption').textContent = project.name;
+  byId('tree-page').textContent = native ? 'Fenêtre Windows' : 'Page';
+  byId('conversation').querySelectorAll('.message').forEach((message) => message.remove());
+  byId('conversation').querySelector('.welcome-message').hidden = false;
+  requestInput.value = '';
+  readHistory();
+  setMode('inspect');
+  clearSelection();
+  if (native) {
+    preview.removeAttribute('src');
+    routeField.value = project.title;
+    loadNativePreview();
+  } else {
+    loadPreview(url);
+    if (isDemo()) state.pendingTarget = '#new-project';
+  }
+  updateComposer();
+}
+
+function isNative() {
+  return state.project?.kind === 'native';
+}
+
+function isDemo() {
+  return Boolean(state.project?.demo || state.project?.isDemo || state.project?.route?.startsWith('/demo/'));
+}
+
+function elementIcon(element) {
+  const tag = element?.tag?.toLowerCase();
+  if (element?.type === 'region') return 'scan';
+  if (tag === 'button') return 'button';
+  if (['input', 'textarea', 'select', 'option', 'edit', 'combobox', 'checkbox', 'radiobutton', 'slider'].includes(tag)) return 'input';
+  if (tag === 'a' || tag === 'hyperlink') return 'link';
+  if (['table', 'ul', 'ol', 'li', 'tr', 'tbody', 'list', 'listitem', 'datagrid', 'tree'].includes(tag)) return 'list';
+  if (['p', 'span', 'label', 'h1', 'h2', 'h3', 'h4', 'text'].includes(tag)) return 'text';
+  return 'layout';
+}
+
+function elementLabel(element) {
+  return (element.label || element.text || element.selector || element.tag || 'Élément').trim().replace(/\s+/g, ' ');
+}
+
+function treeDepth(element, ancestors) {
+  if (Number.isFinite(element.depth)) return Math.max(0, Math.min(3, element.depth));
+  let current = element;
+  let depth = 0;
+  while (depth < 3 && current?.parentSelector && current.parentSelector !== current.selector) {
+    current = ancestors.get(current.parentSelector);
+    if (!current) break;
+    depth++;
+  }
+  return depth;
+}
+
+function renderTree() {
+  const tree = byId('tree');
+  const selected = state.selection?.type !== 'region' ? state.selection : null;
+  const elements = [...state.elements];
+  if (selected?.selector && !elements.some((element) => element.selector === selected.selector)) elements.unshift(selected);
+  if (!elements.length) {
+    const previewStatus = byId('preview-state');
+    let emptyMessage = 'Aucun élément détecté.';
+    if (previewStatus.hidden && isNative()) {
+      emptyMessage = state.nativeAutomation === false
+        ? 'Windows UI Automation est indisponible pour cette fenêtre. Tracez une zone.'
+        : 'Aucun contrôle visible détecté. Tracez une zone.';
+    } else if (!previewStatus.hidden && previewStatus.dataset.state !== 'error') {
+      emptyMessage = isNative() ? 'Capture de la fenêtre…' : 'Chargement de la page…';
+    }
+    tree.replaceChildren(make('p', 'tree-empty', emptyMessage));
+    return;
+  }
+  const ancestors = new Map(elements.map((element) => [element.selector, element]));
+  const focused = tree.contains(document.activeElement) ? document.activeElement.dataset.selector : null;
+  const rows = elements.map((element) => {
+    const row = make('button', 'tree-row');
+    row.type = 'button';
+    row.dataset.selector = element.selector;
+    row.title = elementLabel(element);
+    row.style.setProperty('--depth', treeDepth(element, ancestors));
+    if (selected?.selector === element.selector) row.setAttribute('aria-current', 'true');
+    row.append(icon(elementIcon(element)), make('span', null, elementLabel(element)));
+    row.addEventListener('click', () => {
+      setMode('inspect');
+      chooseSelection(element);
+      if (isNative()) nativePreview.selectTarget(element.selector, { emit: false });
+      else sendToPreview({ type: 'fronteditor:select-target', selector: element.selector });
+    });
+    return row;
+  });
+  tree.replaceChildren(...rows);
+  if (focused) rows.find((row) => row.dataset.selector === focused)?.focus({ preventScroll: true });
+}
+
+async function chooseSelection(selection) {
+  if (!selection || (!selection.selector && selection.type !== 'region')) return;
+  const old = state.selection;
+  const same = old && old.type !== 'region' && old.selector === selection.selector &&
+    old.text === selection.text && old.html === selection.html;
+  state.selection = selection;
+  state.pendingTarget = null;
+  if (same && state.source && !state.resolving) {
+    renderTree();
+    return;
+  }
+  state.source = null;
+  state.resolving = true;
+  const requestId = ++state.resolutionId;
+  renderSelection();
+  renderTree();
+  try {
+    const { source } = await api('resolve', { selection });
+    if (requestId === state.resolutionId) state.source = source;
+  } catch (error) {
+    if (requestId === state.resolutionId) notify(error.message);
+  } finally {
+    if (requestId === state.resolutionId) {
+      state.resolving = false;
+      renderSelection();
+    }
+  }
+}
+
+function renderSelection() {
+  const card = byId('selection-card');
+  const { selection, source, resolving } = state;
+  byId('clear-selection').hidden = !selection;
+  if (!selection) {
+    card.replaceChildren(make('p', 'selection-placeholder', 'Sélectionnez un élément dans l’aperçu.'));
+    byId('suggestions').replaceChildren();
+    updateComposer();
+    return;
+  }
+  const identity = make('div', 'selection-identity');
+  const mark = icon(elementIcon(selection));
+  mark.classList.add('selection-mark');
+  const label = make('div', 'selection-label');
+  const region = selection.type === 'region';
+  const description = region
+    ? (selection.elements?.length || 0) + ' élément(s) dans la zone'
+    : isNative()
+      ? selection.automationId || selection.className || selection.controlType || selection.tag
+      : selection.selector || '<' + selection.tag + '>';
+  label.append(make('strong', null, region ? 'Zone sélectionnée' : elementLabel(selection)), make('code', null, description));
+  identity.append(mark, label);
+  const sourceButton = make('button', 'selection-source');
+  sourceButton.type = 'button';
+  sourceButton.disabled = resolving;
+  sourceButton.dataset.state = source ? 'matched' : 'missing';
+  sourceButton.title = source?.confidence === 'approximate' ? 'Source estimée. Cliquez pour changer de fichier.'
+    : source ? 'Modifier le fichier source associé' : 'Associer un fichier source';
+  const sourceLabel = resolving ? 'Recherche du fichier…' : source
+    ? source.path + (source.line ? ':' + source.line : '') : 'Associer un fichier source';
+  sourceButton.append(icon('file'), make('span', null, sourceLabel));
+  sourceButton.addEventListener('click', openSourceDialog);
+  card.replaceChildren(identity, sourceButton);
+  if (source?.excerpt) {
+    const details = make('details', 'source-preview');
+    details.append(make('summary', null, 'Voir le code associé'), make('pre', null, source.excerpt));
+    card.append(details);
+  }
+  renderSuggestions(selection);
+  updateComposer();
+}
+
+function renderSuggestions(selection) {
+  const tag = selection.tag?.toLowerCase();
+  const options = selection.type === 'region' ? [
+    ['Ajuster l’espacement', isNative()
+      ? 'Augmente l’espacement entre les contrôles de cette zone tout en conservant une disposition utilisable lorsque la fenêtre est redimensionnée.'
+      : 'Augmente l’espacement entre les éléments de cette zone tout en gardant la mise en page responsive.']
+  ] : ['button', 'a', 'hyperlink'].includes(tag) ? [
+    ['Modifier le libellé', 'Remplace le libellé de cet élément par « … ».'],
+    ['Ajuster le style', 'Modifie le style de cet élément pour …']
+  ] : ['input', 'textarea', 'edit'].includes(tag) ? [
+    ['Modifier l’indication', 'Remplace le texte indicatif de ce champ par « … ».']
+  ] : [
+    ['Modifier l’apparence', 'Modifie l’apparence de cet élément pour …']
+  ];
+  byId('suggestions').replaceChildren(...options.map(([caption, prompt]) => {
+    const button = make('button', 'suggestion');
+    button.type = 'button';
+    button.append(icon('sparkles'), make('span', null, caption));
+    button.addEventListener('click', () => {
+      requestInput.value = prompt;
+      requestInput.focus();
+      const placeholder = prompt.indexOf('…');
+      if (placeholder < 0) requestInput.setSelectionRange(prompt.length, prompt.length);
+      else requestInput.setSelectionRange(placeholder, placeholder + 1);
+      updateComposer();
+    });
+    return button;
+  }));
+}
+
+function updateComposer() {
+  byId('send').disabled = !state.project || !state.agentAvailable || !state.selection || !requestInput.value.trim() || state.busy || state.projectBusy || state.capturing;
+  byId('refresh').disabled = state.capturing;
+  const providerName = state.agentName;
+  const activeSkills = state.skillCount ? ' · ' + state.skillCount + (state.skillCount === 1 ? ' skill' : ' skills') : '';
+  byId('composer-context').textContent = providerName + activeSkills;
+  byId('composer-note').textContent = state.busy ? providerName + ' traite votre demande…'
+    : !state.agentAvailable && state.project ? 'Vérifiez la configuration du fournisseur dans les paramètres.'
+    : isNative() ? 'Recompilez ou relancez votre application pour afficher les changements.'
+    : 'L’agent peut modifier les fichiers du projet ouvert.';
+  byId('open-project').disabled = state.busy;
+  byId('project-switch').disabled = state.busy;
+  byId('open-settings').disabled = state.busy;
+  byId('composer-settings').disabled = state.busy;
+}
+
+function notify(message) {
+  const toast = byId('toast');
+  clearTimeout(toastTimer);
+  toast.textContent = message;
+  toast.hidden = false;
+  toastTimer = setTimeout(() => { toast.hidden = true; }, 4400);
+}
+
+function reportField(id, message) {
+  const field = byId(id);
+  field.textContent = message || '';
+  field.hidden = !message;
+}
+
+function showProjectDialog() {
+  reportField('project-error', '');
+  byId('directory').value = state.project && !isDemo() ? state.project.directory : '';
+  byId('project-url').value = state.project && !isDemo() && !isNative() ? state.project.url : '';
+  const kind = isNative() ? 'native' : 'web';
+  projectDialog.querySelector('[name="project-kind"][value="' + kind + '"]').checked = true;
+  projectDialog.showModal();
+  setProjectKind();
+}
+
+function projectKind() {
+  return projectDialog.querySelector('[name="project-kind"]:checked').value;
+}
+
+function updateProjectButtons() {
+  const isNativeChoice = projectKind() === 'native';
+  byId('confirm-project').disabled = state.projectBusy ||
+    (isNativeChoice && (windowListPending || !byId('native-window').value));
+  byId('open-demo').disabled = state.projectBusy;
+  byId('refresh-native-windows').disabled = windowListPending || state.projectBusy;
+  projectDialog.querySelectorAll('[name="project-kind"]').forEach((input) => { input.disabled = state.projectBusy; });
+}
+
+function setProjectKind() {
+  const native = projectKind() === 'native';
+  byId('project-description').textContent = native
+    ? 'Choisissez une fenêtre déjà ouverte et le dossier de son code source.'
+    : 'Indiquez le dossier source et l’adresse de votre serveur de développement.';
+  byId('web-project-fields').hidden = native;
+  byId('project-url').disabled = native;
+  byId('native-project-fields').hidden = !native;
+  byId('native-window').disabled = !native;
+  reportField('project-error', '');
+  if (native) {
+    loadNativeWindows(isNative() ? state.project.windowId : '');
+  } else {
+    windowListId++;
+    windowListPending = false;
+    byId('native-window').replaceChildren(new Option('Choisir une fenêtre', ''));
+    updateProjectButtons();
+  }
+}
+
+async function loadNativeWindows(previous = byId('native-window').value) {
+  const request = ++windowListId;
+  const list = byId('native-window');
+  const status = byId('native-window-status');
+  windowListPending = true;
+  list.disabled = true;
+  status.dataset.error = 'false';
+  status.textContent = 'Recherche des fenêtres ouvertes…';
+  updateProjectButtons();
+  try {
+    const { windows } = await api('native/windows');
+    if (request !== windowListId) return;
+    list.replaceChildren(new Option('Choisir une fenêtre', ''), ...windows.map((entry) => {
+      const label = entry.processName ? entry.title + ' · ' + entry.processName : entry.title;
+      return new Option(label, entry.id);
+    }));
+    if (windows.some((entry) => entry.id === previous)) list.value = previous;
+    status.textContent = windows.length
+      ? 'Les fenêtres réduites ou masquées ne figurent pas dans la liste.'
+      : 'Ouvrez une fenêtre de l’application, puis actualisez la liste.';
+  } catch (error) {
+    if (request !== windowListId) return;
+    list.replaceChildren(new Option('Choisir une fenêtre', ''));
+    status.textContent = error.message;
+    status.dataset.error = 'true';
+  } finally {
+    if (request === windowListId) {
+      windowListPending = false;
+      list.disabled = false;
+      updateProjectButtons();
+    }
+  }
+}
+
+async function openProject(body) {
+  if (state.projectBusy) return;
+  state.projectBusy = true;
+  updateProjectButtons();
+  reportField('project-error', '');
+  try {
+    const config = await api('project', body);
+    setProject(config.project);
+    updateAgent(config);
+    projectDialog.close();
+  } catch (error) {
+    reportField('project-error', error.message);
+  } finally {
+    state.projectBusy = false;
+    updateProjectButtons();
+    updateComposer();
+  }
+}
+
+async function openSourceDialog() {
+  reportField('source-error', '');
+  byId('source-path').value = state.source?.path || '';
+  byId('source-line').value = state.source?.line || '';
+  const options = byId('project-files');
+  options.replaceChildren();
+  sourceDialog.showModal();
+  try {
+    const { files } = await api('files');
+    if (sourceDialog.open) options.replaceChildren(...files.map((file) => new Option(file, file)));
+  } catch {
+    // The path can also be entered directly.
+  }
+}
+
+async function confirmSource(event) {
+  event.preventDefault();
+  if (!state.selection) return;
+  const submit = event.submitter || byId('source-form').querySelector('[type=submit]');
+  submit.disabled = true;
+  reportField('source-error', '');
+  try {
+    const path = byId('source-path').value.trim();
+    const line = byId('source-line').valueAsNumber;
+    const { source } = await api('resolve', { selection: state.selection, source: { path, line: Number.isFinite(line) ? line : undefined } });
+    if (!source) throw new Error('Ce fichier n’a pas pu être associé.');
+    state.source = source;
+    sourceDialog.close();
+    renderSelection();
+  } catch (error) {
+    reportField('source-error', error.message);
+  } finally {
+    submit.disabled = false;
+  }
+}
+
+function addMessage(role, content, files = [], providerName = state.agentName) {
+  const log = byId('conversation');
+  log.querySelector('.welcome-message').hidden = true;
+  const row = make('article', 'message ' + role);
+  const mark = icon(role === 'user' ? 'user' : 'sparkles');
+  mark.classList.add('assistant-mark');
+  const body = make('div');
+  body.append(make('h3', null, role === 'user' ? 'Vous' : providerName), make('p', null, content));
+  if (Array.isArray(files) && files.length) {
+    const list = make('ul', 'message-files');
+    list.append(...files.map((file) => make('li', null, typeof file === 'string' ? file : file.path)));
+    body.append(list);
+  }
+  row.append(mark, body);
+  log.append(row);
+  log.scrollTop = log.scrollHeight;
+  return row;
+}
+
+function historyKey() {
+  const identity = isNative() ? 'windows:' + state.project.processName : state.project?.url;
+  return 'fronteditor:history:' + state.project?.directory + ':' + identity;
+}
+
+function readHistory() {
+  try {
+    state.history = JSON.parse(sessionStorage.getItem(historyKey()) || '[]');
+  } catch {
+    state.history = [];
+  }
+  renderHistory();
+}
+
+function rememberRequest(message, selection, outcome, reply) {
+  state.history.unshift({ message, selection: elementLabel(selection), outcome, reply });
+  state.history = state.history.slice(0, 30);
+  try {
+    sessionStorage.setItem(historyKey(), JSON.stringify(state.history));
+  } catch {
+    // The current page retains its history if storage is unavailable.
+  }
+  renderHistory();
+}
+
+function renderHistory() {
+  const list = byId('history-list');
+  if (!state.history.length) {
+    list.replaceChildren(make('p', null, 'Les demandes envoyées pour ce projet apparaîtront ici.'));
+    return;
+  }
+  list.replaceChildren(...state.history.map((item) => {
+    const entry = make('details', 'history-entry');
+    const summary = make('summary');
+    summary.append(make('strong', null, item.message), make('p', null, item.outcome + ' · ' + item.selection));
+    entry.append(summary, make('p', null, item.reply));
+    return entry;
+  }));
+}
+
+async function submitRequest(event) {
+  event.preventDefault();
+  if (byId('send').disabled) return;
+  const { selection, source, provider, agentName, settingsRevision } = state;
+  const url = state.currentUrl;
+  const route = url && url.pathname + url.search + url.hash;
+  const message = requestInput.value.trim();
+  state.busy = true;
+  requestInput.value = '';
+  updateComposer();
+  addMessage('user', message);
+  const progress = addMessage('pending', 'Modification en cours…', [], agentName);
+  try {
+    const { reply, files = [] } = await api('agent', { message, selection, source, route, provider, settingsRevision });
+    progress.remove();
+    addMessage('assistant', reply || 'Demande terminée.', files, agentName);
+    rememberRequest(message, selection, 'Terminée', reply);
+    refreshPreview();
+  } catch (error) {
+    progress.remove();
+    addMessage('error', error.message, [], agentName);
+    rememberRequest(message, selection, 'Échec', error.message);
+    if (!requestInput.value.trim()) requestInput.value = message;
+  } finally {
+    state.busy = false;
+    updateComposer();
+  }
+}
+
+function setTab(id) {
+  for (const name of ['agent', 'history']) {
+    const active = name === id;
+    const tab = byId(name + '-tab');
+    tab.setAttribute('aria-selected', active);
+    tab.tabIndex = active ? 0 : -1;
+    byId(name + '-panel').hidden = !active;
+  }
+}
+
+window.addEventListener('message', (event) => {
+  if (event.source !== preview.contentWindow || event.origin !== state.previewOrigin) return;
+  const data = event.data;
+  if (!data || typeof data !== 'object') return;
+  if (data.type === 'fronteditor:ready') {
+    clearTimeout(previewTimer);
+    showPreviewState('');
+    state.elements = Array.isArray(data.elements) ? data.elements.filter((element) => element.selector) : [];
+    byId('tree-page').textContent = data.title || 'Page';
+    let navigated = false;
+    try {
+      const location = new URL(data.url, state.currentUrl);
+      if (location.origin === state.previewOrigin) {
+        navigated = state.currentUrl?.href !== location.href;
+        state.currentUrl = location;
+        if (document.activeElement !== byId('route')) byId('route').value = location.pathname + location.search + location.hash;
+      }
+    } catch {
+      // The initial location remains available if the page supplies no location.
+    }
+    renderTree();
+    sendToPreview({ type: 'fronteditor:mode', mode: state.mode });
+    if (state.pendingTarget) {
+      sendToPreview({ type: 'fronteditor:select-target', selector: state.pendingTarget });
+      state.pendingTarget = null;
+    } else if (state.selection && navigated) {
+      clearSelection();
+    }
+  } else if (data.type === 'fronteditor:elements') {
+    state.elements = Array.isArray(data.elements) ? data.elements.filter((element) => element.selector) : [];
+    byId('tree-page').textContent = data.title || 'Page';
+    renderTree();
+  } else if (data.type === 'fronteditor:select') {
+    if (data.selection) chooseSelection(data.selection);
+    else clearSelection();
+  } else if (data.type === 'fronteditor:shortcut' && typeof data.key === 'string') {
+    handleShortcut(data.key.toLowerCase());
+  } else if (data.type === 'fronteditor:error') {
+    clearTimeout(previewTimer);
+    showPreviewState(data.message || 'Impossible de charger l’aperçu.', 'error');
+    clearSelection();
+  }
+});
+
+document.querySelectorAll('[data-mode]').forEach((button) => button.addEventListener('click', () => setMode(button.dataset.mode)));
+document.querySelectorAll('[data-viewport]').forEach((button) => button.addEventListener('click', () => {
+  document.querySelectorAll('[data-viewport]').forEach((item) => {
+    if (item.tagName !== 'BUTTON') return;
+    const active = item === button;
+    item.classList.toggle('active', active);
+    item.setAttribute('aria-pressed', active);
+  });
+  byId('preview-frame').dataset.viewport = button.dataset.viewport;
+}));
+new ResizeObserver(() => {
+  if (!isNative()) byId('viewport-size').textContent = preview.clientWidth + ' × ' + preview.clientHeight;
+}).observe(preview);
+
+byId('location').addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (!state.currentUrl) return;
+  try {
+    const route = byId('route').value.trim();
+    const url = new URL(route, state.currentUrl);
+    if (url.origin !== state.previewOrigin) throw new Error();
+    loadPreview(url);
+  } catch {
+    notify('Saisissez un chemin du projet, par exemple /projets.');
+    byId('route').value = state.currentUrl.pathname + state.currentUrl.search + state.currentUrl.hash;
+  }
+});
+byId('refresh').addEventListener('click', () => refreshPreview());
+byId('toggle-tree').addEventListener('click', () => {
+  const button = byId('toggle-tree');
+  const container = byId('tree-container');
+  container.hidden = !container.hidden;
+  const label = container.hidden ? 'Afficher la structure' : 'Replier la structure';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+  button.setAttribute('aria-expanded', String(!container.hidden));
+});
+byId('clear-selection').addEventListener('click', clearSelection);
+byId('project-switch').addEventListener('click', showProjectDialog);
+byId('open-project').addEventListener('click', showProjectDialog);
+byId('open-demo').addEventListener('click', () => openProject({ demo: true }));
+byId('native-window').addEventListener('change', updateProjectButtons);
+byId('refresh-native-windows').addEventListener('click', () => loadNativeWindows());
+projectDialog.addEventListener('change', (event) => {
+  if (event.target.name === 'project-kind') setProjectKind();
+});
+projectDialog.addEventListener('close', () => {
+  windowListId++;
+  windowListPending = false;
+});
+byId('project-form').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const directory = byId('directory').value.trim();
+  if (projectKind() === 'native') {
+    const windowId = byId('native-window').value;
+    if (windowId && !windowListPending) openProject({ kind: 'native', directory, windowId });
+  } else {
+    openProject({ directory, url: byId('project-url').value.trim() });
+  }
+});
+byId('source-form').addEventListener('submit', confirmSource);
+document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => byId(button.dataset.close).close()));
+byId('request-form').addEventListener('submit', submitRequest);
+requestInput.addEventListener('input', updateComposer);
+requestInput.addEventListener('keydown', (event) => {
+  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    byId('request-form').requestSubmit();
+  }
+});
+for (const tab of ['agent', 'history']) {
+  byId(tab + '-tab').addEventListener('click', () => setTab(tab));
+  byId(tab + '-tab').addEventListener('keydown', (event) => {
+    if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const target = event.key === 'Home' ? 'agent' : event.key === 'End' ? 'history'
+      : tab === 'agent' ? 'history' : 'agent';
+    setTab(target);
+    byId(target + '-tab').focus();
+  });
+}
+window.addEventListener('keydown', (event) => {
+  if (event.ctrlKey || event.metaKey || event.altKey || projectDialog.open || sourceDialog.open || byId('settings-dialog').open) return;
+  if (event.target.closest?.('input,textarea,[contenteditable="true"]')) return;
+  handleShortcut(event.key.toLowerCase());
+});
+
+installIcons();
+setupSettings({ api, onChange: updateAgent });
+updateComposer();
+try {
+  const config = await api('config');
+  updateAgent(config);
+  setProject(config.project);
+} catch (error) {
+  updateAgent({ agentAvailable: false });
+  showPreviewState(error.message, 'error');
+}

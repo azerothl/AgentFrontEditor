@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="light">
+  <title>Atelier · Projets</title>
+  <link rel="stylesheet" href="./atelier.css">
+  <script defer src="./atelier.js"></script>
+</head>
+<body>
+  <div class="atelier" id="atelier">
+    <aside class="sidebar" id="workspace-sidebar" aria-label="Espace de travail">
+      <button class="workspace" id="workspace-name" data-view="overview" type="button" aria-label="Aperçu de l’espace de travail">
+        <span class="brand-mark" aria-hidden="true">A</span>
+        <span class="workspace-label"><strong data-workspace-name>Atelier</strong><small>Studio créatif</small></span>
+      </button>
+
+      <nav class="navigation" aria-label="Navigation principale">
+        <button id="nav-overview" data-view="overview" type="button" title="Aperçu"><span class="symbol symbol-home" aria-hidden="true"></span><span>Aperçu</span></button>
+        <button id="nav-projects" data-view="projects" type="button" title="Projets" aria-current="page"><span class="symbol symbol-folder" aria-hidden="true"></span><span>Projets</span></button>
+        <button id="nav-team" data-view="team" type="button" title="Équipe"><span class="symbol symbol-team" aria-hidden="true"></span><span>Équipe</span></button>
+        <button id="nav-settings" data-view="settings" type="button" title="Paramètres"><span class="symbol symbol-settings" aria-hidden="true"></span><span>Paramètres</span></button>
+      </nav>
+
+      <div class="profile" id="profile">
+        <span class="avatar avatar-claire" aria-hidden="true">CM</span>
+        <span class="workspace-label"><strong>Claire Martin</strong><small>Designer</small></span>
+      </div>
+    </aside>
+
+    <main class="workspace-main" id="workspace-main" data-fe-label="Espace de travail">
+      <div class="breadcrumb" aria-label="Fil d’Ariane"><span>Espace de travail</span><span aria-hidden="true">/</span><strong id="breadcrumb-view">Projets</strong></div>
+
+      <section class="view" id="projects" data-panel="projects" data-fe-label="Vue des projets" aria-labelledby="project-heading">
+        <header class="view-header" id="projects-header" data-fe-label="En-tête des projets">
+          <div>
+            <h1 id="project-heading">Projets</h1>
+            <p id="project-intro">Suivez le travail de votre équipe, du brief à la livraison.</p>
+          </div>
+          <button class="primary-button" id="new-project" data-source-file="public/demo/index.html" data-track="new-project" type="button"><span class="symbol symbol-plus" aria-hidden="true"></span>Nouveau projet</button>
+        </header>
+
+        <dl class="metrics" id="project-metrics">
+          <div class="metric" id="metric-active">
+            <span class="metric-icon metric-lavender"><span class="symbol symbol-folder" aria-hidden="true"></span></span>
+            <div><dt>Projets actifs</dt><dd data-metric="active">3</dd></div>
+          </div>
+          <div class="metric" id="metric-review">
+            <span class="metric-icon metric-peach"><span class="symbol symbol-clock" aria-hidden="true"></span></span>
+            <div><dt>En révision</dt><dd data-metric="review">1</dd></div>
+          </div>
+          <div class="metric" id="metric-done">
+            <span class="metric-icon metric-mint"><span class="symbol symbol-check" aria-hidden="true"></span></span>
+            <div><dt>Terminés</dt><dd data-metric="done">1</dd></div>
+          </div>
+        </dl>
+
+        <section class="project-list" id="project-list" data-fe-label="Liste des projets" aria-labelledby="list-heading">
+          <div class="list-title"><h2 id="list-heading">Liste des projets</h2><span id="project-count" aria-live="polite">4 projets</span></div>
+          <div class="list-toolbar" id="project-filters">
+            <div class="filters" role="group" aria-label="Filtrer par statut">
+              <button id="filter-all" type="button" data-filter="all" aria-pressed="true">Tous</button>
+              <button id="filter-active" type="button" data-filter="active" aria-pressed="false">En cours</button>
+              <button id="filter-review" type="button" data-filter="review" aria-pressed="false">En révision</button>
+              <button id="filter-done" type="button" data-filter="done" aria-pressed="false">Terminés</button>
+            </div>
+            <label class="search" for="project-search">
+              <span class="symbol symbol-search" aria-hidden="true"></span>
+              <input id="project-search" type="search" aria-label="Rechercher un projet" placeholder="Rechercher…">
+            </label>
+          </div>
+
+          <div class="table-scroll">
+            <table class="project-table" id="project-table">
+              <thead><tr><th scope="col">Nom du projet</th><th scope="col">Statut</th><th scope="col">Équipe</th><th scope="col">Échéance</th></tr></thead>
+              <tbody id="project-rows">
+                <tr id="project-website" data-project="website">
+                  <td><button class="project-name" id="open-website" type="button"><span class="project-icon project-violet"><span class="symbol symbol-window" aria-hidden="true"></span></span><span><strong>Refonte du site</strong><small>Design et développement</small></span></button></td>
+                  <td><span class="status-pill" data-status="active">En cours</span></td>
+                  <td><div class="avatar-stack" aria-label="Claire Martin et Lina Benali"><span class="avatar avatar-claire" title="Claire Martin" aria-hidden="true">CM</span><span class="avatar avatar-lina" title="Lina Benali" aria-hidden="true">LB</span></div></td>
+                  <td><time datetime="2026-12-18">18 déc.</time></td>
+                </tr>
+                <tr id="project-campaign" data-project="campaign">
+                  <td><button class="project-name" id="open-campaign" type="button"><span class="project-icon project-peach"><span class="symbol symbol-spark" aria-hidden="true"></span></span><span><strong>Campagne de rentrée</strong><small>Marketing</small></span></button></td>
+                  <td><span class="status-pill" data-status="review">En révision</span></td>
+                  <td><div class="avatar-stack" aria-label="Sami Keita et Nina Laurent"><span class="avatar avatar-sami" title="Sami Keita" aria-hidden="true">SK</span><span class="avatar avatar-nina" title="Nina Laurent" aria-hidden="true">NL</span></div></td>
+                  <td><time datetime="2026-12-21">21 déc.</time></td>
+                </tr>
+                <tr id="project-brand" data-project="brand">
+                  <td><button class="project-name" id="open-brand" type="button"><span class="project-icon project-mint"><span class="symbol symbol-diamond" aria-hidden="true"></span></span><span><strong>Kit de marque</strong><small>Identité visuelle</small></span></button></td>
+                  <td><span class="status-pill" data-status="done">Terminé</span></td>
+                  <td><div class="avatar-stack" aria-label="Lina Benali"><span class="avatar avatar-lina" title="Lina Benali" aria-hidden="true">LB</span></div></td>
+                  <td><time datetime="2026-12-09">9 déc.</time></td>
+                </tr>
+                <tr id="project-portal" data-project="portal">
+                  <td><button class="project-name" id="open-portal" type="button"><span class="project-icon project-blue"><span class="symbol symbol-grid" aria-hidden="true"></span></span><span><strong>Portail partenaires</strong><small>Produit</small></span></button></td>
+                  <td><span class="status-pill" data-status="active">En cours</span></td>
+                  <td><div class="avatar-stack" aria-label="Nina Laurent et Claire Martin"><span class="avatar avatar-nina" title="Nina Laurent" aria-hidden="true">NL</span><span class="avatar avatar-claire" title="Claire Martin" aria-hidden="true">CM</span></div></td>
+                  <td><time datetime="2026-12-23">23 déc.</time></td>
+                </tr>
+              </tbody>
+            </table>
+            <p class="empty-state" id="projects-empty" hidden>Aucun projet correspondant.</p>
+          </div>
+        </section>
+      </section>
+
+      <section class="view" id="overview" data-panel="overview" aria-labelledby="overview-heading" hidden>
+        <header class="view-header"><div><h1 id="overview-heading">Aperçu</h1><p>L’avancement des projets de votre studio.</p></div></header>
+        <div class="overview-summary">
+          <div><strong data-metric="active">3</strong><span>Projets actifs</span></div>
+          <div><strong data-metric="review">1</strong><span>En révision</span></div>
+          <div><strong data-metric="done">1</strong><span>Terminés</span></div>
+        </div>
+        <button class="primary-button" id="overview-projects" data-view="projects" type="button">Voir les projets</button>
+      </section>
+
+      <section class="view" id="team" data-panel="team" aria-labelledby="team-heading" hidden>
+        <header class="view-header"><div><h1 id="team-heading">Équipe</h1><p>Les membres de votre espace de travail.</p></div></header>
+        <ul class="people-list">
+          <li><span class="avatar avatar-claire" aria-hidden="true">CM</span><span><strong>Claire Martin</strong><small>Designer</small></span></li>
+          <li><span class="avatar avatar-lina" aria-hidden="true">LB</span><span><strong>Lina Benali</strong><small>Directrice artistique</small></span></li>
+          <li><span class="avatar avatar-sami" aria-hidden="true">SK</span><span><strong>Sami Keita</strong><small>Responsable marketing</small></span></li>
+          <li><span class="avatar avatar-nina" aria-hidden="true">NL</span><span><strong>Nina Laurent</strong><small>Cheffe de produit</small></span></li>
+        </ul>
+      </section>
+
+      <section class="view" id="settings" data-panel="settings" aria-labelledby="settings-heading" hidden>
+        <header class="view-header"><div><h1 id="settings-heading">Paramètres</h1><p>Personnalisez votre espace de travail.</p></div></header>
+        <form class="settings-form" id="settings-form">
+          <label for="settings-workspace-name">Nom de l’espace de travail</label>
+          <input id="settings-workspace-name" name="name" type="text" value="Atelier" maxlength="32" required>
+          <button class="primary-button" id="save-settings" type="submit">Enregistrer</button>
+          <span id="settings-feedback" role="status"></span>
+        </form>
+      </section>
+    </main>
+  </div>
+
+  <dialog class="project-dialog" id="project-dialog" aria-labelledby="project-dialog-title">
+    <form class="project-form" id="project-form">
+      <header><h2 id="project-dialog-title">Nouveau projet</h2><button class="close-button" id="close-project" aria-label="Fermer la fenêtre" type="button">×</button></header>
+      <label for="project-name">Nom du projet</label>
+      <input id="project-name" name="name" type="text" maxlength="64" required>
+      <label for="project-description">Domaine</label>
+      <input id="project-description" name="description" type="text" maxlength="72" placeholder="Par exemple, Design et développement">
+      <div class="form-columns">
+        <div><label for="project-status">Statut</label><select id="project-status" name="status"><option value="active">En cours</option><option value="review">En révision</option><option value="done">Terminé</option></select></div>
+        <div><label for="project-date">Échéance</label><input id="project-date" name="date" type="date"></div>
+      </div>
+      <footer><button class="secondary-button" id="cancel-project" type="button">Annuler</button><button class="primary-button" id="save-project" type="submit">Créer le projet</button></footer>
+    </form>
+  </dialog>
+
+  <template id="project-row-template">
+    <tr>
+      <td><button class="project-name" type="button"><span class="project-icon project-violet"><span class="symbol symbol-folder" aria-hidden="true"></span></span><span><strong></strong><small></small></span></button></td>
+      <td><span class="status-pill"></span></td>
+      <td><div class="avatar-stack" aria-label="Claire Martin"><span class="avatar avatar-claire" title="Claire Martin" aria-hidden="true">CM</span></div></td>
+      <td><time></time></td>
+    </tr>
+  </template>
+</body>
+</html>

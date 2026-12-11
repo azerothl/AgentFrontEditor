@@ -1,0 +1,217 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>AgentFrontEditor</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/editor.css">
+  <link rel="stylesheet" href="/native-preview.css">
+  <script type="module" src="/editor.js"></script>
+</head>
+<body>
+  <header class="app-header">
+    <div class="brand">
+      <span class="brand-mark" data-icon="focus"></span>
+      <span>AgentFront<span class="brand-accent">Editor</span></span>
+    </div>
+    <span class="header-divider"></span>
+    <button class="project-switch" id="project-switch" type="button" aria-label="Changer de projet" title="Changer de projet">
+      <span data-icon="folder"></span><span id="header-project">Atelier</span><span data-icon="chevrons"></span>
+    </button>
+    <div class="header-actions">
+      <span class="agent-status" id="agent-status" role="status"><i></i><span>Connexion à l’agent</span></span>
+      <button class="button button-outline" id="open-project" type="button"><span data-icon="folder-open"></span>Ouvrir un projet</button>
+      <button class="icon-button settings-trigger" id="open-settings" type="button" aria-label="Paramètres d’AgentFrontEditor" title="Paramètres"><span data-icon="settings"></span></button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="structure pane" aria-label="Structure de la page">
+      <div class="project-summary">
+        <div class="project-monogram" id="project-monogram">A</div>
+        <div class="project-info">
+          <strong id="project-name">Atelier</strong>
+          <span id="project-kind">Projet de démonstration</span>
+        </div>
+        <span class="project-live" aria-hidden="true"></span>
+      </div>
+      <div class="pane-heading">
+        <h1>Structure</h1>
+        <button class="icon-button tree-toggle" type="button" id="toggle-tree" title="Replier la structure" aria-label="Replier la structure" aria-expanded="true"><span data-icon="layers"></span></button>
+      </div>
+      <div class="tree-container" id="tree-container">
+        <div class="tree-root"><span data-icon="chevron-down"></span><span data-icon="layout"></span><span id="tree-page">Page</span></div>
+        <div id="tree" class="tree" aria-label="Éléments de l’aperçu">
+          <p class="tree-empty">Chargement de la page…</p>
+        </div>
+      </div>
+      <div class="structure-footer"><span data-icon="info"></span><span>Cliquez sur un élément de l’aperçu pour afficher son code source.</span></div>
+    </aside>
+
+    <section class="canvas" id="canvas" data-preview-kind="web" aria-label="Aperçu du projet">
+      <div class="canvas-toolbar">
+        <div class="tool-group mode-group" role="group" aria-label="Mode de l’aperçu">
+          <button class="icon-button active" id="mode-inspect" data-mode="inspect" type="button" title="Inspecter un élément (V)" aria-label="Inspecter un élément" aria-pressed="true"><span data-icon="cursor"></span></button>
+          <button class="icon-button" id="mode-region" data-mode="region" type="button" title="Sélectionner une zone (R)" aria-label="Sélectionner une zone" aria-pressed="false"><span data-icon="scan"></span></button>
+          <button class="icon-button" id="mode-interact" data-mode="interact" type="button" title="Interagir avec la page (H)" aria-label="Interagir avec la page" aria-pressed="false"><span data-icon="hand"></span></button>
+        </div>
+        <form class="location" id="location" aria-label="Adresse de l’aperçu">
+          <span id="location-icon" data-icon="globe"></span>
+          <input id="route" type="text" aria-label="Chemin de la page" title="Saisissez un chemin et appuyez sur Entrée" value="/demo/">
+          <button class="icon-button" type="button" id="refresh" title="Recharger l’aperçu" aria-label="Recharger l’aperçu"><span data-icon="refresh"></span></button>
+        </form>
+        <div class="tool-group viewport-group" id="viewport-group" role="group" aria-label="Taille de l’aperçu">
+          <button class="icon-button active" data-viewport="desktop" type="button" title="Vue ordinateur" aria-label="Vue ordinateur" aria-pressed="true"><span data-icon="monitor"></span></button>
+          <button class="icon-button" data-viewport="tablet" type="button" title="Vue tablette" aria-label="Vue tablette" aria-pressed="false"><span data-icon="tablet"></span></button>
+          <button class="icon-button" data-viewport="phone" type="button" title="Vue mobile" aria-label="Vue mobile" aria-pressed="false"><span data-icon="phone"></span></button>
+        </div>
+        <div class="native-toolbar-label" id="native-toolbar-label" hidden><span data-icon="monitor"></span>Capture Windows</div>
+      </div>
+      <div class="canvas-stage">
+        <div class="preview-frame" id="preview-frame" data-viewport="desktop">
+          <div class="preview-chrome" aria-hidden="true"><span></span><span></span><span></span><div id="preview-caption">Atelier</div></div>
+          <iframe id="preview" title="Aperçu interactif du projet" sandbox="allow-scripts allow-same-origin allow-forms allow-popups-to-escape-sandbox"></iframe>
+          <div id="native-preview" class="native-preview" hidden></div>
+          <div class="preview-state" id="preview-state" role="status">
+            <span class="loading-orbit"></span><p>Chargement de l’aperçu…</p>
+          </div>
+        </div>
+      </div>
+      <div class="canvas-footer">
+        <span class="canvas-instruction"><span data-icon="cursor" id="mode-icon"></span><span id="mode-hint">Cliquez pour sélectionner un élément</span></span>
+        <span id="viewport-size" class="viewport-size"></span>
+      </div>
+    </section>
+
+    <aside class="agent pane" aria-label="Agent de code">
+      <div class="agent-tabs" role="tablist" aria-label="Agent de code">
+        <button class="agent-tab" id="agent-tab" role="tab" aria-selected="true" aria-controls="agent-panel" type="button"><span data-icon="sparkles"></span>Agent</button>
+        <button class="agent-tab" id="history-tab" role="tab" aria-selected="false" aria-controls="history-panel" tabindex="-1" type="button"><span data-icon="history"></span>Historique</button>
+      </div>
+      <div class="agent-panel" id="agent-panel" role="tabpanel" aria-labelledby="agent-tab">
+        <section class="selection-section" aria-labelledby="selection-title">
+          <div class="selection-heading"><h2 id="selection-title">Sélection</h2><button class="icon-button clear-selection" id="clear-selection" type="button" aria-label="Effacer la sélection" title="Effacer la sélection" hidden><span data-icon="x"></span></button></div>
+          <div id="selection-card" class="selection-card"><p class="selection-placeholder">Sélectionnez un élément dans l’aperçu.</p></div>
+        </section>
+        <div class="conversation" id="conversation" role="log" aria-label="Conversation avec l’agent" aria-live="polite">
+          <div class="welcome-message">
+            <span class="assistant-mark" data-icon="sparkles"></span>
+            <div><h2>Que voulez-vous changer ?</h2><p>Décrivez la modification à apporter à la sélection. L’agent utilisera l’aperçu et le code associé pour intervenir dans votre projet.</p></div>
+          </div>
+        </div>
+        <div class="composer-area">
+          <div class="suggestions" id="suggestions" aria-label="Suggestions de modification"></div>
+          <form id="request-form" class="composer">
+            <label class="sr-only" for="request">Modification à demander à l’agent</label>
+            <textarea id="request" rows="3" maxlength="4000" placeholder="Décrivez la modification souhaitée…" required></textarea>
+            <div class="composer-controls"><button class="composer-context" id="composer-settings" type="button" title="Choisir le fournisseur et les skills"><span data-icon="code"></span><span id="composer-context">Codex</span><span data-icon="chevron-down"></span></button><button class="button send-button" id="send" type="submit" title="Envoyer à l’agent (Ctrl+Entrée)" aria-label="Envoyer à l’agent"><span data-icon="arrow-up"></span></button></div>
+          </form>
+          <p class="composer-note" id="composer-note">L’agent peut modifier les fichiers du projet ouvert.</p>
+        </div>
+      </div>
+      <div class="history-panel" id="history-panel" role="tabpanel" aria-labelledby="history-tab" hidden>
+        <h2>Demandes récentes</h2>
+        <div id="history-list"></div>
+      </div>
+    </aside>
+  </main>
+
+  <dialog id="project-dialog" class="dialog project-dialog" aria-labelledby="open-project-title">
+    <form id="project-form">
+      <div class="dialog-heading"><div><h2 id="open-project-title">Ouvrir un projet</h2><p id="project-description">Indiquez le dossier source et l’adresse de votre serveur de développement.</p></div><button class="icon-button" data-close="project-dialog" type="button" aria-label="Fermer"><span data-icon="x"></span></button></div>
+      <div class="project-types" role="radiogroup" aria-label="Type de projet">
+        <label class="project-type"><input name="project-kind" type="radio" value="web" checked><span data-icon="globe"></span><span><strong>Projet web</strong><small>Serveur local</small></span></label>
+        <label class="project-type"><input name="project-kind" type="radio" value="native"><span data-icon="monitor"></span><span><strong>Application Windows</strong><small>Fenêtre déjà ouverte</small></span></label>
+      </div>
+      <label for="directory">Dossier source</label>
+      <input id="directory" name="directory" placeholder="D:\dev\mon-projet" required>
+      <div id="web-project-fields">
+        <label for="project-url">Adresse de l’aperçu</label>
+        <input id="project-url" name="url" type="url" placeholder="http://localhost:5173" required>
+      </div>
+      <div id="native-project-fields" hidden>
+        <label for="native-window">Fenêtre à inspecter</label>
+        <div class="native-window-field">
+          <select name="windowId" id="native-window" aria-describedby="native-window-status" required disabled>
+            <option value="">Choisir une fenêtre</option>
+          </select>
+          <button class="icon-button button-outline" id="refresh-native-windows" type="button" title="Actualiser les fenêtres" aria-label="Actualiser les fenêtres"><span data-icon="refresh"></span></button>
+        </div>
+        <p id="native-window-status" class="project-field-status" role="status">Lancez l’application avant de choisir sa fenêtre.</p>
+      </div>
+      <p class="dialog-error" role="alert" id="project-error" hidden></p>
+      <div class="dialog-actions"><button class="button button-quiet" id="open-demo" type="button">Ouvrir la démo</button><button class="button button-primary" id="confirm-project" type="submit">Ouvrir le projet</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="source-dialog" class="dialog">
+    <form id="source-form">
+      <div class="dialog-heading"><div><h2>Associer un fichier source</h2><p>Choisissez le fichier qui correspond à la sélection.</p></div><button class="icon-button" data-close="source-dialog" type="button" aria-label="Fermer"><span data-icon="x"></span></button></div>
+      <label for="source-path">Chemin relatif au projet</label>
+      <input id="source-path" name="path" list="project-files" placeholder="src/App.tsx" required>
+      <datalist id="project-files"></datalist>
+      <label for="source-line">Ligne (facultatif)</label>
+      <input id="source-line" name="line" type="number" min="1" step="1" placeholder="1">
+      <p class="dialog-error" role="alert" id="source-error" hidden></p>
+      <div class="dialog-actions"><button class="button button-quiet" data-close="source-dialog" type="button">Annuler</button><button class="button button-primary" type="submit">Associer le fichier</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="settings-dialog" class="dialog settings-dialog" aria-labelledby="settings-title">
+    <header class="settings-heading">
+      <span class="settings-title-icon" data-icon="settings"></span>
+      <div>
+        <h2 id="settings-title">Paramètres</h2>
+        <p>Choisissez l’agent et les consignes qui l’accompagnent.</p>
+      </div>
+      <button class="icon-button" id="close-settings" type="button" aria-label="Fermer les paramètres"><span data-icon="x"></span></button>
+    </header>
+    <div class="settings-body">
+      <div class="settings-nav" role="tablist" aria-label="Paramètres">
+        <button id="providers-tab" class="settings-tab" role="tab" aria-selected="true" aria-controls="providers-panel" type="button"><span data-icon="plug"></span>Fournisseurs</button>
+        <button id="skills-tab" class="settings-tab" role="tab" aria-selected="false" aria-controls="skills-panel" tabindex="-1" type="button"><span data-icon="book"></span>Skills de design</button>
+      </div>
+      <div class="settings-content">
+        <div class="settings-loading" id="settings-loading" role="status" hidden></div>
+        <section id="providers-panel" role="tabpanel" aria-labelledby="providers-tab" hidden>
+          <form id="provider-form">
+            <div class="settings-section-head">
+              <h3>Fournisseur de l’agent</h3>
+              <p>Ce fournisseur traitera vos demandes de modification.</p>
+            </div>
+            <div id="provider-choices" class="provider-choices" role="radiogroup" aria-label="Fournisseur de l’agent"></div>
+            <div id="provider-fields" class="provider-fields"></div>
+            <p class="settings-feedback" id="provider-feedback" role="status" hidden></p>
+            <div class="settings-actions">
+              <button class="button button-outline" id="test-provider" type="button"><span data-icon="plug"></span>Tester la connexion</button>
+              <button class="button button-primary" id="save-provider" type="submit">Enregistrer</button>
+            </div>
+          </form>
+        </section>
+        <section id="skills-panel" role="tabpanel" aria-labelledby="skills-tab" hidden>
+          <div class="settings-section-head skill-heading">
+            <div><h3>Skills de design</h3><p>Les consignes actives sont transmises à l’agent à chaque demande.</p></div>
+            <button type="button" class="button button-outline" id="show-skill-form" aria-expanded="false" aria-controls="skill-form"><span data-icon="plus"></span>Ajouter un skill</button>
+          </div>
+          <div id="skill-list" class="skill-list"></div>
+          <form id="skill-form" class="skill-form" hidden>
+            <div class="skill-form-header"><h4>Importer des consignes</h4><label class="button button-outline skill-file-label" for="skill-file"><span data-icon="file"></span>Ouvrir un fichier .md</label><input id="skill-file" class="sr-only" type="file" accept=".md,.markdown,text/markdown,text/plain"></div>
+            <label for="skill-name">Nom du skill <span>(facultatif si indiqué dans le fichier)</span></label>
+            <input id="skill-name" type="text" maxlength="80" placeholder="Design d’interface">
+            <label for="skill-content">Consignes Markdown</label>
+            <textarea id="skill-content" rows="5" spellcheck="false" required placeholder="# Règles de design"></textarea>
+            <div class="settings-actions">
+              <button class="button button-quiet" id="cancel-skill-form" type="button">Annuler</button>
+              <button class="button button-primary" id="save-skill" type="submit">Importer et activer</button>
+            </div>
+          </form>
+          <p class="settings-feedback" id="skill-feedback" role="status" hidden></p>
+        </section>
+      </div>
+    </div>
+  </dialog>
+  <div id="toast" class="toast" role="status" hidden></div>
+</body>
+</html>
