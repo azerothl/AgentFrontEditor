@@ -16,16 +16,27 @@ AgentFrontEditor écoute en local et ne nécessite aucune installation de dépen
 
 ## Modifier un projet
 
-1. Démarrez le serveur de développement du projet. Dans AgentFrontEditor, cliquez sur **Ouvrir un projet → Projet web**, choisissez le dossier source avec **Parcourir…**, puis renseignez l’URL locale, par exemple `http://localhost:5173`.
+1. Cliquez sur **Ouvrir un projet → Projet web**, choisissez le dossier source avec **Parcourir…**, puis renseignez l’URL locale, par exemple `http://localhost:5173`. Indiquez une commande de lancement ou démarrez le serveur vous-même.
 2. Cliquez sur un bouton, un champ ou tout autre élément de l’aperçu en mode **Inspecter** (`V`), ou tracez une zone en mode **Sélectionner une zone** (`R`). Le mode **Interagir** (`H`) permet d’utiliser les contrôles de la page, par exemple pour ouvrir une boîte de dialogue avant de sélectionner un de ses champs.
 3. Vérifiez le fichier affiché dans **Sélection**. Cliquez sur son chemin pour corriger l’association ou choisir un fichier manuellement.
 4. Décrivez le changement et envoyez-le à l’agent. AgentFrontEditor affiche sa réponse et les fichiers modifiés, puis recharge l’aperçu. Vérifiez les changements avec les outils habituels du projet, par exemple `git diff` dans un dépôt Git.
+
+## Démarrer le projet automatiquement
+
+Dans **Ouvrir un projet**, remplissez **Commande de lancement** et cliquez sur **Vérifier et ouvrir**. La commande est facultative. AgentFrontEditor vérifie le projet dès son ajout, à chaque réouverture depuis les projets récents et lors de la reprise au démarrage.
+
+- **Web** — Pour un serveur Vite, vous pouvez saisir `npm run dev -- --port 5173` avec l’adresse `http://localhost:5173`. L’éditeur lance la commande uniquement si le port est libre. Si un autre service occupe ce port, vérifiez l’adresse de l’aperçu.
+- **Windows** — Sélectionnez une fenêtre ouverte ou indiquez le processus à détecter. Pour `dotnet run`, utilisez le nom de l’exécutable de votre application, par exemple `Studio.exe`. Pour une commande directe comme `.\bin\Studio.exe`, ce nom est prérempli. Un processus du même nom, même réduit, empêche un second lancement. Si Windows ne peut pas identifier la fenêtre avec certitude, sélectionnez-la dans la liste.
+
+L’éditeur attend environ 30 secondes que le port ou la fenêtre soit disponible. Si le démarrage prend plus longtemps, vérifiez l’application puis réessayez. Pour modifier ou désactiver la commande du projet actif, cliquez sur **Ouvrir un projet**, modifiez ou videz le champ, puis validez. Changer de projet ou fermer l’éditeur laisse les applications en cours d’exécution.
+
+Utilisez uniquement des commandes et des dossiers de confiance. La commande s’exécute avec les droits de votre compte dans le dossier source, via `cmd.exe` sous Windows ou `/bin/sh` ailleurs. Elle est enregistrée en clair dans les paramètres locaux de l’éditeur. N’y placez pas de secrets. Sous Windows, choisissez un dossier associé à une lettre de lecteur.
 
 ## Retrouver un projet
 
 Cliquez sur le nom du projet dans la barre du haut pour afficher les **Projets récents**. Vous pouvez aussi y accéder depuis **Ouvrir un projet**. Recherchez un nom ou un chemin, puis cliquez sur le résultat ou appuyez sur Entrée pour ouvrir le premier de la liste.
 
-- Pour un projet web, l’éditeur réutilise la dernière adresse saisie pour ce dossier. Si le serveur de développement est arrêté, démarrez-le puis actualisez l’aperçu.
+- Pour un projet web, l’éditeur réutilise la dernière adresse saisie pour ce dossier. Sans commande de lancement, démarrez le serveur de développement puis actualisez l’aperçu.
 - Pour une application Windows, l’éditeur reprend automatiquement la capture au démarrage s’il retrouve la même fenêtre du même processus. Sinon, le formulaire reprend le dossier source. Vérifiez la fenêtre proposée ou choisissez-en une, puis cliquez sur **Ouvrir le projet**.
 - Si le dossier a été déplacé, utilisez **Parcourir…** dans le formulaire prérempli pour le retrouver.
 
@@ -33,8 +44,8 @@ Le navigateur conserve les 20 derniers projets pour cette adresse d’AgentFront
 
 ## Inspecter une application Windows
 
-1. Lancez votre application dans la session de bureau Windows où tourne AgentFrontEditor et gardez sa fenêtre ouverte.
-2. Cliquez sur **Ouvrir un projet → Application Windows**. Choisissez le dossier source avec **Parcourir…**, puis sélectionnez la fenêtre à inspecter.
+1. Cliquez sur **Ouvrir un projet → Application Windows**. Choisissez le dossier source avec **Parcourir…**.
+2. Sélectionnez la fenêtre à inspecter ou indiquez une commande de lancement et le processus attendu. Gardez la fenêtre visible dans la même session de bureau Windows qu’AgentFrontEditor.
 3. Sélectionnez un contrôle dans la capture ou dans **Structure**. Vous pouvez aussi tracer une zone. Vérifiez le fichier source proposé ou associez-le manuellement.
 4. Envoyez votre demande à l’agent. Recompilez ou relancez l’application si nécessaire, puis utilisez **Actualiser** pour reprendre une capture. Si la relance crée une nouvelle fenêtre, sélectionnez-la de nouveau dans **Ouvrir un projet**.
 

@@ -14,6 +14,8 @@ const make = (tag, className, value) => {
 
 const preview = byId('preview');
 const projectDialog = byId('project-dialog');
+const commandField = byId('launch-command');
+const processField = byId('launch-process');
 const sourceDialog = byId('source-dialog');
 const requestInput = byId('request');
 const modes = {
@@ -34,6 +36,8 @@ let nativeCaptureId = 0;
 let windowListId = 0;
 let windowListPending = false;
 let preferredProcess = '';
+let commandDirectory = '';
+let inferredProcess = '';
 let nativeRenderError;
 
 const recentStore = createRecentStore();
@@ -41,7 +45,8 @@ const renderRecentProjects = setupRecentProjects({
   store: recentStore,
   currentProject: () => state.project,
   onOpen(project) {
-    if (project.kind === 'native') showProjectForm(project);
+    if (project.launchId) openProject(project, project);
+    else if (project.kind === 'native') showProjectForm(project);
     else if (project.directory === state.project?.directory && project.url === state.project.url) projectDialog.close();
     else openProject({ directory: project.directory, url: project.url }, project);
   }
@@ -60,7 +65,11 @@ async function api(path, body) {
   const options = body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) };
   const response = await fetch('/api/' + path, options);
   const data = await response.json();
-  if (!response.ok) throw new Error(data.error || 'Le serveur n’a pas pu traiter la demande.');
+  if (!response.ok) {
+    const error = new Error(data.error || 'Le serveur n’a pas pu traiter la demande.');
+    if (data.launchCommand) error.launchCommand = data.launchCommand;
+    throw error;
+  }
   return data;
 }
 
@@ -474,6 +483,10 @@ function showProjectForm(project) {
   byId('directory').value = project?.directory || '';
   byId('project-url').value = project?.url || '';
   preferredProcess = project?.processName || '';
+  commandField.value = project?.launchCommand || '';
+  commandDirectory = commandField.value ? project.directory : '';
+  inferredProcess = '';
+  processField.value = preferredProcess;
   projectDialog.querySelector('[name="project-kind"][value="' + kind + '"]').checked = true;
   setProjectView(false);
   setProjectKind(project?.windowId);
@@ -486,8 +499,16 @@ function projectKind() {
 
 function updateProjectButtons() {
   const isNativeChoice = projectKind() === 'native';
+  const command = commandField.value.trim();
+  const needsProcess = Boolean(isNativeChoice && command && !byId('native-window').value);
+  byId('native-window').required = isNativeChoice && !command;
+  byId('launch-process-field').hidden = !needsProcess;
+  processField.required = needsProcess;
+  processField.disabled = !needsProcess;
+  byId('project-form').inert = state.projectBusy;
   byId('confirm-project').disabled = state.projectBusy ||
-    (isNativeChoice && (windowListPending || !byId('native-window').value));
+    (isNativeChoice && (windowListPending || (!command && !byId('native-window').value)));
+  byId('confirm-project').textContent = command ? 'Vérifier et ouvrir' : 'Ouvrir le projet';
   byId('open-demo').disabled = state.projectBusy;
   byId('add-project').disabled = state.projectBusy;
   byId('show-recent-projects').disabled = state.projectBusy;
@@ -500,8 +521,12 @@ function updateProjectButtons() {
 function setProjectKind(windowId = '') {
   const native = projectKind() === 'native';
   byId('project-description').textContent = native
-    ? 'Choisissez une fenêtre déjà ouverte et le dossier de son code source.'
+    ? 'Choisissez une fenêtre ouverte ou indiquez comment lancer l’application.'
     : 'Indiquez le dossier source et l’adresse de votre serveur de développement.';
+  commandField.placeholder = native ? 'dotnet run' : 'npm run dev';
+  byId('launch-hint').textContent = native
+    ? 'À chaque ouverture, la commande s’exécute dans le dossier source si le processus est absent.'
+    : 'À chaque ouverture, la commande s’exécute dans le dossier source si le port de l’aperçu est libre.';
   byId('web-project-fields').hidden = native;
   byId('project-url').disabled = native;
   byId('native-project-fields').hidden = !native;
@@ -540,11 +565,11 @@ async function loadNativeWindows(previous = byId('native-window').value) {
     else if (matches.length === 1) list.value = matches[0].id;
     status.textContent = windows.length
       ? 'Les fenêtres réduites ou masquées ne figurent pas dans la liste.'
-      : 'Ouvrez une fenêtre de l’application, puis actualisez la liste.';
+      : 'Ouvrez une fenêtre et actualisez la liste, ou renseignez une commande ci-dessous.';
     if (preferredProcess && !list.value) {
       status.textContent = matches.length
         ? 'Plusieurs fenêtres correspondent à ce projet. Choisissez celle à inspecter.'
-        : 'Aucune fenêtre de ' + preferredProcess + ' détectée. Lancez l’application puis actualisez la liste.';
+        : 'Aucune fenêtre de ' + preferredProcess + ' détectée. Utilisez la commande de lancement ou actualisez la liste.';
     }
   } catch (error) {
     if (request !== windowListId) return;
@@ -566,6 +591,8 @@ async function openProject(body, recent) {
   updateProjectButtons();
   updateComposer();
   reportField('project-error', '');
+  reportField('project-opening', body.launchCommand || body.launchId
+    ? 'Vérification du projet et démarrage si nécessaire…' : 'Ouverture du projet…');
   try {
     const config = await api('project', body);
     recentStore.remember(config.project);
@@ -573,10 +600,17 @@ async function openProject(body, recent) {
     updateAgent(config);
     projectDialog.close();
   } catch (error) {
-    if (recent && projectDialog.open) showProjectForm(recent);
-    reportField('project-error', error.message);
+    state.projectBusy = false;
+    if (recent && projectDialog.open) showProjectForm({ ...recent, launchCommand: error.launchCommand });
+    if (body.kind === 'native' && body.launchCommand && !body.windowId && projectDialog.open) {
+      preferredProcess = body.processName.replace(/\.exe$/i, '');
+      loadNativeWindows('');
+    }
+    if (projectDialog.open) reportField('project-error', error.message);
+    else notify(error.message);
   } finally {
     state.projectBusy = false;
+    reportField('project-opening', '');
     updateProjectButtons();
     updateComposer();
   }
@@ -808,11 +842,37 @@ byId('add-project').addEventListener('click', () => showProjectForm());
 byId('open-demo').addEventListener('click', () => openProject({ demo: true }));
 byId('native-window').addEventListener('change', (event) => {
   preferredProcess = event.target.selectedOptions[0]?.dataset.process || '';
+  if (preferredProcess) processField.value = preferredProcess;
   updateProjectButtons();
+});
+commandField.addEventListener('input', () => {
+  if (projectKind() === 'native' && !byId('native-window').value) {
+    const executable = commandField.value.trim().match(/^(?:"([^"]+\.exe)"|([^\s"]+\.exe))(?:\s|$)/i);
+    const name = (executable?.[1] || executable?.[2] || '').split(/[\\/]/).pop();
+    if (!processField.value || processField.value === inferredProcess) processField.value = name;
+    inferredProcess = name;
+  }
+  updateProjectButtons();
+});
+byId('directory').addEventListener('input', (event) => {
+  if (commandDirectory && event.target.value.trim() !== commandDirectory) {
+    commandField.value = '';
+    commandDirectory = '';
+    inferredProcess = '';
+    processField.value = '';
+    updateProjectButtons();
+  }
 });
 byId('refresh-native-windows').addEventListener('click', () => loadNativeWindows());
 projectDialog.addEventListener('change', (event) => {
-  if (event.target.name === 'project-kind') setProjectKind();
+  if (event.target.name === 'project-kind') {
+    commandField.value = '';
+    commandDirectory = '';
+    inferredProcess = '';
+    processField.value = '';
+    preferredProcess = '';
+    setProjectKind();
+  }
 });
 projectDialog.addEventListener('close', () => {
   windowListId++;
@@ -821,11 +881,15 @@ projectDialog.addEventListener('close', () => {
 byId('project-form').addEventListener('submit', (event) => {
   event.preventDefault();
   const directory = byId('directory').value.trim();
+  const launchCommand = commandField.value.trim();
+  const launch = launchCommand || commandDirectory ? { launchCommand } : {};
   if (projectKind() === 'native') {
     const windowId = byId('native-window').value;
-    if (windowId && !windowListPending) openProject({ kind: 'native', directory, windowId });
+    if (!windowListPending && (windowId || launchCommand)) {
+      openProject({ kind: 'native', directory, windowId, processName: processField.value.trim(), ...launch });
+    }
   } else {
-    openProject({ directory, url: byId('project-url').value.trim() });
+    openProject({ directory, url: byId('project-url').value.trim(), ...launch });
   }
 });
 byId('source-form').addEventListener('submit', confirmSource);
@@ -861,7 +925,9 @@ setupFolderPicker({ api, field: byId('directory'), trigger: byId('browse-directo
 state.projectBusy = true;
 updateComposer();
 try {
-  const { config, retry, message } = await loadStartupProject(api, recentStore);
+  const { config, retry, message } = await loadStartupProject(api, recentStore, (last) => {
+    showPreviewState('Vérification et démarrage de ' + last.name + '…');
+  });
   state.projectBusy = false;
   updateAgent(config);
   recentStore.remember(config.project, { initial: true });

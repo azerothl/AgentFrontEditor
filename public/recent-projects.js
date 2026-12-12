@@ -8,13 +8,16 @@ function asRecent(project) {
   if (!project || project.demo || typeof project.name !== 'string' || !project.name ||
     typeof project.directory !== 'string' || !project.directory) return null;
   const { name, directory, processName, windowKey, url } = project;
+  // Only an opaque reference may survive in browser storage, never an executable command.
+  const launch = typeof project.launchId === 'string' && /^[a-f0-9-]{36}$/.test(project.launchId)
+    ? { launchId: project.launchId } : {};
   if (project.kind === 'native') {
-    const entry = { kind: 'native', name, directory, processName: typeof processName === 'string' ? processName : '' };
+    const entry = { kind: 'native', name, directory, processName: typeof processName === 'string' ? processName : '', ...launch };
     if (typeof windowKey === 'string' && /^[a-f0-9]{64}$/.test(windowKey)) entry.windowKey = windowKey;
     return entry;
   }
   if (typeof url !== 'string' || !URL.canParse(url)) return null;
-  return { kind: 'web', name, directory, url };
+  return { kind: 'web', name, directory, url, ...launch };
 }
 
 function sameProject(a, b) {
@@ -72,18 +75,24 @@ export function createRecentStore(host = window) {
   };
 }
 
-export async function loadStartupProject(api, store) {
+export async function loadStartupProject(api, store, onLaunch) {
   const initial = await api('config');
   const last = initial.project.startup && store.list()[0];
   if (!last) return { config: initial };
+  if (last.launchId) onLaunch?.(last);
   try {
     const config = await api('project', { ...last, restoreFrom: initial.project.id });
+    if (config.project.kind === 'native' && config.project.launchId && config.project.launchId === last.launchId
+      && config.project.windowKey !== last.windowKey && store.list()[0]?.launchId === last.launchId) {
+      store.remember(config.project);
+    }
     return { config };
   } catch (error) {
     // A concurrent project change or a lost response may have already resolved startup.
     const config = await api('config').catch(() => initial);
     if (config.project.id !== initial.project.id) return { config };
-    return { config, retry: last, message: error.message };
+    const retry = error.launchCommand ? { ...last, launchCommand: error.launchCommand } : last;
+    return { config, retry, message: error.message };
   }
 }
 

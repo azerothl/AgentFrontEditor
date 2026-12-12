@@ -281,6 +281,12 @@ button:focus-visible, a:focus-visible, input:focus-visible, select:focus-visible
 .native-window-field button { width: 35px; height: auto; }
 .project-field-status { margin: 7px 0 0; color: var(--muted); font-size: 11px; line-height: 1.4; }
 .project-field-status[data-error="true"] { color: #ffc0c5; }
+.optional-field { color: var(--muted); font-weight: 400; }
+.launch-field { position: relative; }
+.launch-field [data-icon] { position: absolute; inset: 0 auto 0 10px; color: var(--accent); pointer-events: none; }
+#launch-command { padding-left: 35px; font: 12px/1.4 var(--mono); }
+#project-opening { color: var(--accent); font-size: 12px; }
+#project-form[inert] { opacity: .7; }
 .settings-trigger { width: 34px; height: 34px; border-color: #413c51; color: #d3c8ea; }
 .settings-trigger:hover { border-color: #695880; }
 .settings-dialog { width: min(764px, calc(100% - 24px)); padding: 0; background: #242130; overflow: auto; }

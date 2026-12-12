@@ -9,6 +9,8 @@ import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { applyRequest, findAgent } from './lib/agent.mjs';
 import { browseDirectories, DirectoryError } from './lib/directories.mjs';
 import { runHttpAgent, testHttpProvider } from './lib/http-agent.mjs';
+import { createLauncher, LaunchError } from './lib/launcher.mjs';
+import { ensureNative } from './lib/native-launch.mjs';
 import {
   findNativeWindow, listNativeWindows, NativeWindowError, nativeSnapshot, nativeWindowKey, restoreNativeWindow,
 } from './lib/native.mjs';
@@ -25,6 +27,7 @@ const [codex, claude, settingsStore] = await Promise.all([
   findAgent('codex'), findAgent('claude'), createSettingsStore(),
 ]);
 const cli = { codex, claude };
+const launcher = createLauncher();
 const host = '127.0.0.1';
 const localHosts = new Set([host, 'localhost', '[::1]']);
 const requestPort = Number(process.env.PORT ?? 4173);
@@ -58,11 +61,13 @@ function demoProject() {
 }
 
 function describeProject() {
+  const launch = project.launchId && settingsStore.read().launches.find(({ id }) => id === project.launchId);
+  const fields = launch ? { launchCommand: launch.command } : {};
   if (project.kind === 'native') {
     const { nativeProcessId, nativeProcessStartTime, ...description } = project;
-    return description;
+    return { ...description, ...fields };
   }
-  return { ...project, previewUrl: `http://${host}:${previewPort}${project.route}` };
+  return { ...project, ...fields, previewUrl: `http://${host}:${previewPort}${project.route}` };
 }
 
 function editorConfig() {
@@ -111,7 +116,33 @@ function projectUrl(value) {
   return url;
 }
 
-async function openProject(data) {
+function launchCommand(value = '') {
+  if (typeof value !== 'string' || value.length > 2048 || /[\x00-\x1f]/.test(value)) {
+    throw new RequestError(400, 'La commande de lancement doit tenir sur une ligne de 2 048 caractères maximum.');
+  }
+  return value.trim();
+}
+
+function applicationName(value) {
+  const name = typeof value === 'string' ? value.trim().replace(/\.exe$/i, '') : '';
+  if (!name || name.length > 100 || /[\x00-\x1f\\/:*?"<>|]/.test(name)) {
+    throw new RequestError(400, 'Indiquez le nom du processus Windows, par exemple MonApplication.exe.');
+  }
+  return name;
+}
+
+function savedLaunch(data) {
+  if (data.launchId === undefined) return null;
+  if (data.demo || typeof data.launchId !== 'string') throw new RequestError(400, 'Référence de lancement invalide.');
+  const entry = settingsStore.read().launches.find(({ id }) => id === data.launchId);
+  const target = data.kind === 'native' ? applicationName(data.processName).toLowerCase() : data.url;
+  if (!entry || entry.kind !== data.kind || entry.directory !== data.directory || entry.target !== target) {
+    throw new RequestError(409, 'La commande enregistrée ne correspond plus à ce projet. Vérifiez ses paramètres.');
+  }
+  return entry;
+}
+
+async function openProject(data, command, canStart) {
   if (agentBusy) throw new RequestError(409, 'Attends la fin de la modification avant de changer de projet.');
   if (data.demo === true) return demoProject();
   if (data.kind !== undefined && !['web', 'native'].includes(data.kind)) {
@@ -128,18 +159,31 @@ async function openProject(data) {
     throw new RequestError(400, 'Ce dossier est introuvable. Vérifie le chemin du projet.');
   }
   if (directory === path.parse(directory).root) throw new RequestError(400, 'Choisis un dossier de projet.');
+  if (data.launchId && data.directory !== directory) throw new RequestError(409, 'Le dossier du projet a changé. Vérifiez la commande de lancement.');
+  const options = { directory, command, canStart };
+  const base = { id: randomUUID(), name: path.basename(directory), directory };
+  if (data.launchId) base.launchId = data.launchId;
   if (data.kind === 'native') {
-    const window = data.restoreFrom !== undefined
-      ? await restoreNativeWindow(data.windowKey)
-      : await findNativeWindow(data.windowId);
+    let window;
+    if (command && (data.launchId || !data.windowId)) {
+      window = await ensureNative({
+        ...options, launcher, windowKey: data.windowKey, processName: applicationName(data.processName),
+      });
+    } else {
+      window = data.restoreFrom !== undefined
+        ? await restoreNativeWindow(data.windowKey)
+        : await findNativeWindow(data.windowId);
+    }
+    if (command) applicationName(window.processName);
     return {
-      id: randomUUID(), kind: 'native', name: path.basename(directory), directory,
+      ...base, kind: 'native',
       windowId: window.id, windowKey: nativeWindowKey(window), title: window.title, processName: window.processName, route: null,
       nativeProcessId: window.processId, nativeProcessStartTime: window.processStartTime,
     };
   }
   const url = projectUrl(data.url);
-  return { id: randomUUID(), name: path.basename(directory), directory, route: `${url.pathname}${url.search}${url.hash}`, url: url.href };
+  if (command) await launcher.ensureWeb({ ...options, url: url.href });
+  return { ...base, route: `${url.pathname}${url.search}${url.hash}`, url: url.href };
 }
 
 function verifyApiRequest(request) {
@@ -228,8 +272,38 @@ async function api(request, response, url) {
     // Another tab may have selected a project while a startup request was in flight.
     const superseded = () => data.restoreFrom !== undefined && (!project.startup || data.restoreFrom !== project.id);
     if (superseded()) return json(response, 200, editorConfig());
-    const opened = await openProject(data);
+    const editing = data.launchCommand !== undefined;
+    // A restore can refer to an existing local command, never supply a command from browser storage.
+    if (editing && (data.restoreFrom !== undefined || data.launchId !== undefined || data.demo)) {
+      throw new RequestError(400, 'Modifiez la commande depuis le formulaire du projet.');
+    }
+    if (editing || data.launchId !== undefined) {
+      if (request.headers.origin !== `http://${request.headers.host}`) {
+        throw new RequestError(403, 'Ouvrez ce projet depuis AgentFrontEditor.');
+      }
+      if (data.restoreFrom === undefined) currentProjectFor(request);
+    }
+    const saved = savedLaunch(data);
+    const command = launchCommand(saved ? saved.command : data.launchCommand);
+    const previous = project;
+    const canStart = () => !response.destroyed && !agentBusy && previous === project;
+    let opened;
+    try {
+      opened = await openProject(data, command, canStart);
+    } catch (error) {
+      if (saved && error.status) return json(response, error.status, { error: error.message, launchCommand: saved.command });
+      throw error;
+    }
     if (superseded()) return json(response, 200, editorConfig());
+    if ((editing || saved) && !canStart()) throw new RequestError(409, 'Le projet actif a changé pendant le lancement. Actualisez la page.');
+    if (editing) {
+      const entry = await settingsStore.saveLaunch({
+        directory: opened.directory, kind: opened.kind || 'web',
+        target: opened.url ?? opened.processName.toLowerCase(), command,
+      });
+      if (!canStart()) throw new RequestError(409, 'Le projet actif a changé pendant l’enregistrement. Actualisez la page.');
+      if (entry) opened.launchId = entry.id;
+    }
     if (agentBusy) throw new RequestError(409, 'Attends la fin de la modification avant de changer de projet.');
     project = opened;
     return json(response, 200, editorConfig());
@@ -318,7 +392,8 @@ async function editorRequest(request, response) {
     file.pipe(response);
   } catch (error) {
     if (response.headersSent) return response.destroy();
-    if (!(error instanceof RequestError || error instanceof DirectoryError || error instanceof SettingsError || error instanceof NativeWindowError)) console.error(error);
+    if (!(error instanceof RequestError || error instanceof DirectoryError || error instanceof SettingsError
+      || error instanceof NativeWindowError || error instanceof LaunchError)) console.error(error);
     json(response, error.status ?? 500, { error: error.status ? error.message : 'AgentFrontEditor a rencontré une erreur.' });
   }
 }

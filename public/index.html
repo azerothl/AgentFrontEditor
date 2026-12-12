@@ -134,7 +134,7 @@
       <button type="button" class="button button-quiet" id="show-recent-projects" hidden><span data-icon="history"></span>Projets récents<span data-icon="chevron-right"></span></button>
       <div class="project-types" role="radiogroup" aria-label="Type de projet">
         <label class="project-type"><input name="project-kind" type="radio" value="web" checked><span data-icon="globe"></span><span><strong>Projet web</strong><small>Serveur local</small></span></label>
-        <label class="project-type"><input name="project-kind" type="radio" value="native"><span data-icon="monitor"></span><span><strong>Application Windows</strong><small>Fenêtre déjà ouverte</small></span></label>
+        <label class="project-type"><input name="project-kind" type="radio" value="native"><span data-icon="monitor"></span><span><strong>Application Windows</strong><small>Fenêtre ou exécutable</small></span></label>
       </div>
       <label for="directory">Dossier source</label>
       <div class="source-directory-field">
@@ -155,7 +155,19 @@
         </div>
         <p id="native-window-status" class="project-field-status" role="status">Lancez l’application avant de choisir sa fenêtre.</p>
       </div>
+      <label for="launch-command">Commande de lancement <span class="optional-field">(facultatif)</span></label>
+      <div class="launch-field">
+        <span data-icon="terminal"></span>
+        <input id="launch-command" name="launchCommand" type="text" placeholder="npm run dev" maxlength="2048" aria-describedby="launch-hint" autocomplete="off" spellcheck="false">
+      </div>
+      <p class="project-field-status" id="launch-hint"></p>
+      <div id="launch-process-field" hidden>
+        <label for="launch-process">Processus Windows à détecter</label>
+        <input id="launch-process" name="processName" placeholder="MonApplication.exe" maxlength="104" aria-describedby="process-hint" autocomplete="off" spellcheck="false" disabled>
+        <p class="project-field-status" id="process-hint">Indiquez le nom de l’exécutable qui affiche la fenêtre.</p>
+      </div>
     </form>
+    <p class="project-field-status" id="project-opening" role="status" hidden></p>
     <p class="dialog-error" role="alert" id="project-error" hidden></p>
     <div class="dialog-actions">
       <button class="button button-quiet" id="open-demo" type="button">Ouvrir la démo</button>
