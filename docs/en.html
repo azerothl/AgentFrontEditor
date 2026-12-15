@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AgentFrontEditor — From interface to code</title>
+<link rel="stylesheet" href="style.css"><link rel="alternate" hreflang="en" href="en.html"><link rel="alternate" hreflang="fr" href="./">
+<nav><strong>AgentFront<em>Editor</em></strong><div class="row"><a href="#guide">Features</a><a href="https://github.com/azerothl/AgentFrontEditor">GitHub ↗</a><a class="lang" href="./" lang="fr" hreflang="fr" aria-label="Français">FR</a></div></nav>
+<header><canvas aria-hidden="true"></canvas><small>Open source · Web & Windows</small>
+<h1>Pick an element.<br><span>Edit its code.</span></h1>
+<p>Open your local project, select a button or draw a region. Describe the change and let your agent edit the project files.</p>
+<div class="row"><a class="btn primary" href="#start">Install locally ↓</a><a class="btn" href="#guide">Explore features</a></div></header>
+<figure><button id="zoom" aria-label="Enlarge screenshot"><img src="atelier.png" alt="Atelier showing the selected New project button and its source file" width="1440" height="920" style="height:auto"></button>
+<div class="row tabs"><button aria-pressed="true">Selection</button><button aria-pressed="false">Providers</button><button aria-pressed="false">Design skills</button></div><figcaption>In the Atelier demo, the selected button maps to line 41 of the HTML file. Click to enlarge. Screenshots show the French interface.</figcaption></figure>
+<section id="guide"><small>01 / Workflow</small><h2>From click to <em>source file.</em></h2>
+<div class="grid"><article><b>01 / Open</b><h3>A live preview</h3><p>Choose the source folder and local server URL. Add a launch command to start the server when its port is free. The editor remembers recent projects and reopens the last one on startup.</p></article>
+<article><b>02 / Select</b><h3>One field or a region</h3><p>Press H to interact with the page, V to inspect an element or R to draw a region. Review the suggested file and line. You can correct the mapping before sending.</p></article>
+<article><b>03 / Edit</b><h3>A focused request</h3><p>“On mobile, move the button below the field and keep its current label.” The agent receives your request and selection context. Review the changed files and check the desktop, tablet and phone previews.</p></article></div></section>
+<section><small>02 / Under the hood</small><h2>Stay in control <em>of your project.</em></h2>
+<details open><summary>How does Windows selection work?</summary><p>Choose a visible window in your Windows session. The editor captures it and looks for controls exposed through UI Automation. Draw a region for custom components missing from the tree. Rebuild if necessary and capture the window again after editing.</p></details>
+<details><summary>Which agents can edit files?</summary><p>Use your existing Codex CLI or Claude Code session, configure an OpenAI-compatible API or connect a local model through Ollama or LM Studio. HTTP models need tool calling to edit files. Remote providers may receive code. Test the connection in Settings.</p></details>
+<details><summary>How do I apply my design guidelines?</summary><p>Import a SKILL.md file or paste Markdown instructions. Each request includes your active skills. Specify reusable components, color palettes and keyboard navigation requirements.</p></details>
+<details><summary>Where can I see startup errors?</summary><p>Open Logs below the preview to read and copy timestamped output. If startup fails, the opening form retains the messages. Stop and Restart only control processes launched by this editor instance. Save your work before closing a Windows application.</p></details>
+<details><summary>How do I turn an idea into a task?</summary><p>Resume a project draft or open text prepared in Akasha or Akasha OS Preview. Review the text before inserting it and choose when to send it. With OpenGuildKit configured for a web project, create a local draft with an objective, acceptance criteria and a proposed file without calling an agent.</p></details></section>
+<section id="start"><small>03 / Setup · Node.js 22 or later</small><h2>Try <em>Atelier.</em></h2><p>Run these commands in a terminal with Git installed. No npm dependencies are required.</p><pre>git clone https://github.com/azerothl/AgentFrontEditor.git
+cd AgentFrontEditor
+npm start</pre><div class="row"><button id="copy" class="btn primary">Copy commands</button><a href="https://github.com/azerothl/AgentFrontEditor#readme">Full guide (French) ↗</a></div>
+<p>Open http://127.0.0.1:4173 in your browser. Explore the demo before connecting an agent. Use trusted projects and review changes with git diff.</p></section>
+<footer>AgentFrontEditor · MIT <a href="#">Back to top ↑</a></footer>
+<dialog><img alt=""><button>Close ×</button></dialog>
+<script src="site.js"></script></html>
