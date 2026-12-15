@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
-import { createLauncher, LaunchError } from '../lib/launcher.mjs';
+import { createLauncher, LaunchError, webListening } from '../lib/launcher.mjs';
 
 async function listen(host = '127.0.0.1') {
   const server = createServer((socket) => socket.end());
@@ -29,6 +29,10 @@ async function fixture(t) {
     import { createServer } from 'node:net';
     import { appendFileSync, existsSync } from 'node:fs';
     appendFileSync('starts', JSON.stringify([process.env.PORT, process.env.FRONTEDITOR_TEST]) + '\\n');
+    const bytes = Buffer.from('Prêt\\n');
+    process.stdout.write(bytes.subarray(0, 3));
+    setTimeout(() => process.stdout.write(bytes.subarray(3)), 30);
+    process.stderr.write('Sortie de diagnostic\\n');
     setInterval(() => { if (existsSync('stop')) process.exit(0); }, 50);
     setTimeout(() => process.exit(1), 10000);
     setTimeout(() => createServer(socket => socket.end()).listen(+process.argv[2], '127.0.0.1'), 250);
@@ -95,6 +99,63 @@ test('Une seule instance pour le même dossier et la même commande', async (t) 
   assert.equal((await readFile(path.join(options.directory, 'starts'), 'utf8')).trim().split('\n').length, 1);
 });
 
+test('Les deux flux UTF-8 sont capturés une seule fois, sans réattacher les observateurs', async (t) => {
+  const { launcher, options } = await fixture(t);
+  const starts = [];
+  const logs = { stdout: '', stderr: '' };
+  const capture = {
+    ...options,
+    onStart: (child) => starts.push(child),
+    onOutput: (stream, text) => { logs[stream] += text; },
+  };
+  assert.equal(await launcher.current(options), null);
+  await launcher.ensureWeb(capture);
+  const child = await launcher.start(capture);
+  await launcher.ensureWeb(capture);
+  assert.equal(starts.length, 1);
+  assert.equal(starts[0], child);
+  assert.equal(await launcher.current(options), child);
+  assert.deepEqual(logs, { stdout: 'Prêt\n', stderr: 'Sortie de diagnostic\n' });
+});
+
+test('L’arrêt cible seulement l’arbre détenu et libère le port pour le redémarrage', async (t) => {
+  const { launcher, options } = await fixture(t);
+  options.onOutput = () => {};
+  await launcher.ensureWeb(options);
+  const first = await launcher.current(options);
+  assert.equal(await createLauncher().stop(first), false);
+  assert.equal(await launcher.stop({ pid: first.pid }), false);
+  assert.equal(await launcher.current(options), first);
+  assert.equal(await launcher.stop(first), true);
+  assert.equal(await launcher.current(options), null);
+  assert.equal(await webListening(options.url), false);
+  await launcher.ensureWeb(options);
+  const second = await launcher.current(options);
+  assert.ok(second && second !== first);
+  assert.equal(await launcher.stop(first), false);
+  assert.equal(await launcher.current(options), second);
+  assert.equal((await readFile(path.join(options.directory, 'starts'), 'utf8')).trim().split('\n').length, 2);
+});
+
+test('Un serveur détaché reste joignable sans pouvoir être arrêté via son ancien lanceur', async (t) => {
+  const { launcher, options } = await fixture(t);
+  options.command = process.platform === 'win32' ? 'start "" /B ' + options.command : options.command + ' &';
+  options.onOutput = () => {};
+  let relay;
+  options.onStart = (child) => { relay = child; };
+  try {
+    await launcher.ensureWeb(options);
+    assert.ok(relay);
+    assert.equal(await launcher.current(options), null);
+    assert.equal(await launcher.stop(relay), false);
+    assert.equal(await webListening(options.url), true);
+  } finally {
+    await writeFile(path.join(options.directory, 'stop'), '');
+    for (let i = 0; i < 80 && relay?.exitCode === null; i++) await delay(50);
+    if (relay) assert.equal(relay.exitCode, 0);
+  }
+});
+
 test('Un changement de projet interrompt la reprise avant exécution', async () => {
   const url = 'http://localhost:' + await unusedPort();
   const launcher = createLauncher();
@@ -117,7 +178,10 @@ test('Un échec de création du processus libère le lancement et les commandes 
 test('Échec et délai dépassé sont distingués sans révéler la commande ou sa sortie', async () => {
   const launcher = createLauncher({ timeoutMs: 1000 });
   const base = { url: 'http://127.0.0.1:' + await unusedPort(), directory: process.cwd() };
-  await assert.rejects(launcher.ensureWeb({ ...base, command: 'echo private-test && exit 5' }),
+  let diagnostic = '';
+  const onOutput = (stream, text) => { if (stream === 'stderr') diagnostic += text; };
+  await assert.rejects(launcher.ensureWeb({ ...base, command: 'echo private-test 1>&2 && exit 5', onOutput }),
     (error) => error instanceof LaunchError && error.status === 502 && !error.message.includes('private-test'));
+  assert.match(diagnostic, /private-test/);
   await assert.rejects(launcher.ensureWeb({ ...base, command: 'exit 0' }), { status: 504 });
 });

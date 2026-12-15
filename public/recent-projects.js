@@ -92,7 +92,7 @@ export async function loadStartupProject(api, store, onLaunch) {
     const config = await api('config').catch(() => initial);
     if (config.project.id !== initial.project.id) return { config };
     const retry = error.launchCommand ? { ...last, launchCommand: error.launchCommand } : last;
-    return { config, retry, message: error.message };
+    return { config, retry, message: error.message, ...(error.logs && { logs: error.logs, failedId: error.failedId }) };
   }
 }
 

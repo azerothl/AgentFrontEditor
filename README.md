@@ -32,6 +32,16 @@ L’éditeur attend environ 30 secondes que le port ou la fenêtre soit disponib
 
 Utilisez uniquement des commandes et des dossiers de confiance. La commande s’exécute avec les droits de votre compte dans le dossier source, via `cmd.exe` sous Windows ou `/bin/sh` ailleurs. Elle est enregistrée en clair dans les paramètres locaux de l’éditeur. N’y placez pas de secrets. Sous Windows, choisissez un dossier associé à une lettre de lecteur.
 
+## Arrêter, relancer et consulter les logs
+
+Sous l’aperçu d’un projet lancé par AgentFrontEditor, cliquez sur **Arrêter** pour interrompre la commande et ses processus enfants. **Démarrer** réutilise la commande enregistrée. **Relancer** enchaîne les deux opérations et actualise l’aperçu. Sous Windows, enregistrez votre travail avant de confirmer la fermeture d’une application de bureau.
+
+Cliquez sur **Logs** pour suivre les sorties de la commande et les erreurs horodatées ou les copier. Le journal reste en mémoire pendant la session du projet, dans la limite de 500 lignes et 131 072 caractères. L’éditeur ne l’envoie pas à l’agent. Vérifiez son contenu avant de le partager.
+
+Lors de l’ouverture, les premières lignes apparaissent pendant le démarrage et restent dans le formulaire en cas d’échec. Si la commande continue après le délai d’attente, vous pouvez l’arrêter depuis ce formulaire sans fermer le projet précédent.
+
+Le statut **Externe** signale un projet que cette instance de l’éditeur ne contrôle pas, par exemple un serveur démarré dans un autre terminal ou resté ouvert après avoir quitté AgentFrontEditor. Pour bénéficier des commandes et des logs, arrêtez-le depuis son application ou son terminal, puis rouvrez le projet avec sa commande de lancement. Préférez une commande qui reste active pendant l’exécution du projet.
+
 ## Retrouver un projet
 
 Cliquez sur le nom du projet dans la barre du haut pour afficher les **Projets récents**. Vous pouvez aussi y accéder depuis **Ouvrir un projet**. Recherchez un nom ou un chemin, puis cliquez sur le résultat ou appuyez sur Entrée pour ouvrir le premier de la liste.
@@ -47,7 +57,7 @@ Le navigateur conserve les 20 derniers projets pour cette adresse d’AgentFront
 1. Cliquez sur **Ouvrir un projet → Application Windows**. Choisissez le dossier source avec **Parcourir…**.
 2. Sélectionnez la fenêtre à inspecter ou indiquez une commande de lancement et le processus attendu. Gardez la fenêtre visible dans la même session de bureau Windows qu’AgentFrontEditor.
 3. Sélectionnez un contrôle dans la capture ou dans **Structure**. Vous pouvez aussi tracer une zone. Vérifiez le fichier source proposé ou associez-le manuellement.
-4. Envoyez votre demande à l’agent. Recompilez ou relancez l’application si nécessaire, puis utilisez **Actualiser** pour reprendre une capture. Si la relance crée une nouvelle fenêtre, sélectionnez-la de nouveau dans **Ouvrir un projet**.
+4. Envoyez votre demande à l’agent. Utilisez **Relancer** si la commande enregistrée permet de reconstruire et de démarrer l’application. Pour une application externe, relancez-la vous-même et sélectionnez sa nouvelle fenêtre dans **Ouvrir un projet**.
 
 La capture est un aperçu statique. Utilisez la fenêtre Windows pour modifier son état avant de reprendre une capture. L’inspection dépend de ce que l’application expose à Windows UI Automation. Les contrôles personnalisés peuvent être sélectionnés par zone. Pour faciliter le lien avec le code, attribuez un identifiant stable au contrôle, par exemple `AutomationProperties.AutomationId` en WPF ou la propriété `Name` côté WinForms. [Propriété AutomationId](https://learn.microsoft.com/en-us/dotnet/framework/ui-automation/use-the-automationid-property)
 

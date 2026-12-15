@@ -2,6 +2,7 @@ import { icon, installIcons } from './icons.js';
 import { setupSettings } from './settings.js';
 import { createNativePreview } from './native-preview.js';
 import { setupFolderPicker } from './folder-picker.js';
+import { setupRuntime, showOpeningLogs, watchOpening } from './project-runtime.js';
 import { createRecentStore, loadStartupProject, setupRecentProjects } from './recent-projects.js';
 
 const byId = (id) => document.getElementById(id);
@@ -41,6 +42,7 @@ let inferredProcess = '';
 let nativeRenderError;
 
 const recentStore = createRecentStore();
+const runtimeControls = setupRuntime({ api, state, notify, onChange: updateRuntime });
 const renderRecentProjects = setupRecentProjects({
   store: recentStore,
   currentProject: () => state.project,
@@ -58,16 +60,20 @@ const nativePreview = createNativePreview({
   onError: (message) => { nativeRenderError = message; }
 });
 
-async function api(path, body) {
+async function api(path, body, projectId = state.project?.id) {
   const headers = {};
-  if (state.project?.id) headers['X-FrontEditor-Project'] = state.project.id;
+  if (projectId) headers['X-FrontEditor-Project'] = projectId;
   if (body !== undefined) headers['Content-Type'] = 'application/json';
   const options = body === undefined ? { headers } : { method: 'POST', headers, body: JSON.stringify(body) };
-  const response = await fetch('/api/' + path, options);
+  const finishOpening = path === 'project' && (body.launchCommand || body.launchId)
+    ? watchOpening(api, headers, body.restoreFrom || projectId, Boolean(body.restoreFrom)) : undefined;
+  const response = await fetch('/api/' + path, options).finally(finishOpening);
   const data = await response.json();
   if (!response.ok) {
     const error = new Error(data.error || 'Le serveur n’a pas pu traiter la demande.');
     if (data.launchCommand) error.launchCommand = data.launchCommand;
+    if (data.logs) error.logs = data.logs;
+    if (data.failedId) error.failedId = data.failedId;
     throw error;
   }
   return data;
@@ -135,7 +141,15 @@ function loadPreview(url, preserveSelection = false) {
   byId('route').value = url.pathname + url.search + url.hash;
   state.elements = [];
   renderTree();
-  preview.src = url.href;
+  // Two projects can share the same proxy path and fragment. A fragment-only
+  // navigation would keep the previous document and its inspection bridge.
+  if (preview.hasAttribute('src') && url.hash) {
+    preview.remove();
+    preview.src = url.href;
+    byId('native-preview').before(preview);
+  } else {
+    preview.src = url.href;
+  }
   clearTimeout(previewTimer);
   showPreviewState('Chargement de l’aperçu…');
   previewTimer = setTimeout(() => {
@@ -190,8 +204,38 @@ async function loadNativePreview(preserveSelection = false) {
 }
 
 function refreshPreview(preserveSelection = true) {
+  if (previewPaused()) return;
   if (isNative()) loadNativePreview(preserveSelection);
   else if (state.currentUrl) loadPreview(state.currentUrl, preserveSelection);
+}
+
+function previewPaused() {
+  const runtime = state.project?.runtime;
+  return Boolean(runtime?.action || runtime?.status === 'stopped');
+}
+
+function updateRuntime(project) {
+  const previous = state.project;
+  state.project = project;
+  const { action } = project.runtime;
+  if (previewPaused()) {
+    clearTimeout(previewTimer);
+    nativeCaptureId++;
+    state.capturing = false;
+    state.elements = [];
+    nativePreview.hide();
+    preview.removeAttribute('src');
+    const messages = { stop: 'Arrêt du projet…', start: 'Démarrage du projet…', restart: 'Redémarrage du projet…' };
+    const stopped = project.launchId ? 'Projet arrêté. Cliquez sur Démarrer pour le rouvrir.'
+      : 'Projet arrêté. Ouvrez le projet pour définir une commande de lancement.';
+    showPreviewState(messages[action] || stopped, action ? 'loading' : 'stopped');
+    clearSelection();
+  } else {
+    if (isNative() && previous.windowKey !== project.windowKey &&
+        recentStore.list().some((entry) => entry.launchId === project.launchId)) recentStore.remember(project);
+    refreshPreview(false);
+  }
+  updateComposer();
 }
 
 function updateAgent({ agentAvailable, agentName, provider, skillCount, settingsRevision }) {
@@ -213,10 +257,11 @@ function setProject(project) {
   state.nativeAutomation = null;
   nativePreview.hide();
   state.project = project;
+  runtimeControls.reset();
   const native = isNative();
   const url = native ? null : new URL(project.previewUrl);
   state.previewOrigin = url?.origin || null;
-  state.currentUrl = null;
+  state.currentUrl = url;
   state.elements = [];
   byId('canvas').dataset.previewKind = native ? 'native' : 'web';
   preview.hidden = native;
@@ -241,7 +286,10 @@ function setProject(project) {
   readHistory();
   setMode('inspect');
   clearSelection();
-  if (native) {
+  if (previewPaused()) {
+    routeField.value = native ? project.title : project.route;
+    updateRuntime(project);
+  } else if (native) {
     preview.removeAttribute('src');
     routeField.value = project.title;
     loadNativePreview();
@@ -295,7 +343,9 @@ function renderTree() {
   if (!elements.length) {
     const previewStatus = byId('preview-state');
     let emptyMessage = 'Aucun élément détecté.';
-    if (previewStatus.hidden && isNative()) {
+    if (previewStatus.dataset.state === 'stopped') {
+      emptyMessage = 'Projet arrêté.';
+    } else if (previewStatus.hidden && isNative()) {
       emptyMessage = state.nativeAutomation === false
         ? 'Windows UI Automation est indisponible pour cette fenêtre. Tracez une zone.'
         : 'Aucun contrôle visible détecté. Tracez une zone.';
@@ -429,8 +479,12 @@ function renderSuggestions(selection) {
 }
 
 function updateComposer() {
-  byId('send').disabled = !state.project || !state.agentAvailable || !state.selection || !requestInput.value.trim() || state.busy || state.projectBusy || state.capturing;
-  byId('refresh').disabled = state.capturing;
+  runtimeControls.render();
+  const paused = previewPaused();
+  byId('send').disabled = paused || !state.project || !state.agentAvailable || !state.selection || !requestInput.value.trim() || state.busy || state.projectBusy || state.capturing;
+  byId('refresh').disabled = paused || state.capturing;
+  byId('route').disabled = paused;
+  document.querySelectorAll('[data-mode]').forEach((button) => { button.disabled = paused; });
   const providerName = state.agentName;
   const activeSkills = state.skillCount ? ' · ' + state.skillCount + (state.skillCount === 1 ? ' skill' : ' skills') : '';
   byId('composer-context').textContent = providerName + activeSkills;
@@ -462,6 +516,7 @@ function setProjectView(recent) {
   windowListId++;
   windowListPending = false;
   reportField('project-error', '');
+  showOpeningLogs();
   byId('open-project-title').textContent = recent ? 'Changer de projet' : 'Ouvrir un projet';
   byId('project-description').hidden = recent;
   byId('recent-projects').hidden = !recent;
@@ -591,6 +646,7 @@ async function openProject(body, recent) {
   updateProjectButtons();
   updateComposer();
   reportField('project-error', '');
+  showOpeningLogs();
   reportField('project-opening', body.launchCommand || body.launchId
     ? 'Vérification du projet et démarrage si nécessaire…' : 'Ouverture du projet…');
   try {
@@ -606,8 +662,10 @@ async function openProject(body, recent) {
       preferredProcess = body.processName.replace(/\.exe$/i, '');
       loadNativeWindows('');
     }
-    if (projectDialog.open) reportField('project-error', error.message);
-    else notify(error.message);
+    if (projectDialog.open) {
+      reportField('project-error', error.message);
+      showOpeningLogs(error.logs, error.failedId);
+    } else notify(error.message);
   } finally {
     state.projectBusy = false;
     reportField('project-opening', '');
@@ -751,7 +809,7 @@ function setTab(id) {
 }
 
 window.addEventListener('message', (event) => {
-  if (event.source !== preview.contentWindow || event.origin !== state.previewOrigin) return;
+  if (previewPaused() || event.source !== preview.contentWindow || event.origin !== state.previewOrigin) return;
   const data = event.data;
   if (!data || typeof data !== 'object') return;
   if (data.type === 'fronteditor:ready') {
@@ -810,7 +868,7 @@ new ResizeObserver(() => {
 
 byId('location').addEventListener('submit', (event) => {
   event.preventDefault();
-  if (!state.currentUrl) return;
+  if (previewPaused() || !state.currentUrl) return;
   try {
     const route = byId('route').value.trim();
     const url = new URL(route, state.currentUrl);
@@ -914,7 +972,7 @@ for (const tab of ['agent', 'history']) {
   });
 }
 window.addEventListener('keydown', (event) => {
-  if (event.ctrlKey || event.metaKey || event.altKey || projectDialog.open || sourceDialog.open || byId('settings-dialog').open) return;
+  if (event.ctrlKey || event.metaKey || event.altKey || previewPaused() || document.querySelector('dialog[open]')) return;
   if (event.target.closest?.('input,textarea,[contenteditable="true"]')) return;
   handleShortcut(event.key.toLowerCase());
 });
@@ -925,7 +983,7 @@ setupFolderPicker({ api, field: byId('directory'), trigger: byId('browse-directo
 state.projectBusy = true;
 updateComposer();
 try {
-  const { config, retry, message } = await loadStartupProject(api, recentStore, (last) => {
+  const { config, retry, message, logs, failedId } = await loadStartupProject(api, recentStore, (last) => {
     showPreviewState('Vérification et démarrage de ' + last.name + '…');
   });
   state.projectBusy = false;
@@ -935,6 +993,7 @@ try {
   if (retry) {
     showProjectForm(retry);
     reportField('project-error', message);
+    showOpeningLogs(logs, failedId);
   }
 } catch (error) {
   state.projectBusy = false;

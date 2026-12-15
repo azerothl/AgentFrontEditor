@@ -5,12 +5,14 @@ import { randomUUID } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { readFile, realpath, stat } from 'node:fs/promises';
 import { fileURLToPath } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createBrotliDecompress, createGunzip, createInflate } from 'node:zlib';
 import { applyRequest, findAgent } from './lib/agent.mjs';
 import { browseDirectories, DirectoryError } from './lib/directories.mjs';
 import { runHttpAgent, testHttpProvider } from './lib/http-agent.mjs';
-import { createLauncher, LaunchError } from './lib/launcher.mjs';
+import { createLauncher, LaunchError, webListening } from './lib/launcher.mjs';
 import { ensureNative } from './lib/native-launch.mjs';
+import { createRuntimeRegistry } from './lib/project-runtime.mjs';
 import {
   findNativeWindow, listNativeWindows, NativeWindowError, nativeSnapshot, nativeWindowKey, restoreNativeWindow,
 } from './lib/native.mjs';
@@ -28,6 +30,7 @@ const [codex, claude, settingsStore] = await Promise.all([
 ]);
 const cli = { codex, claude };
 const launcher = createLauncher();
+const runtimes = createRuntimeRegistry((text) => redactSecrets(text, settingsStore.read()));
 const host = '127.0.0.1';
 const localHosts = new Set([host, 'localhost', '[::1]']);
 const requestPort = Number(process.env.PORT ?? 4173);
@@ -45,6 +48,10 @@ let editorPort;
 let previewPort;
 let project;
 let agentBusy = false;
+let session;
+let runtimeAction = null;
+const openings = new Map();
+let failedOpening;
 
 class RequestError extends Error {
   constructor(status, message) {
@@ -60,9 +67,16 @@ function demoProject() {
   };
 }
 
+function describeRuntime() {
+  if (!session) return null;
+  const { status, generation, log } = session;
+  return { status, generation, action: runtimeAction, revision: log.revision };
+}
+
 function describeProject() {
   const launch = project.launchId && settingsStore.read().launches.find(({ id }) => id === project.launchId);
   const fields = launch ? { launchCommand: launch.command } : {};
+  if (session) fields.runtime = describeRuntime();
   if (project.kind === 'native') {
     const { nativeProcessId, nativeProcessStartTime, ...description } = project;
     return { ...description, ...fields };
@@ -142,7 +156,7 @@ function savedLaunch(data) {
   return entry;
 }
 
-async function openProject(data, command, canStart) {
+async function openProject(data, command, canStart, attempt) {
   if (agentBusy) throw new RequestError(409, 'Attends la fin de la modification avant de changer de projet.');
   if (data.demo === true) return demoProject();
   if (data.kind !== undefined && !['web', 'native'].includes(data.kind)) {
@@ -167,7 +181,7 @@ async function openProject(data, command, canStart) {
     let window;
     if (command && (data.launchId || !data.windowId)) {
       window = await ensureNative({
-        ...options, launcher, windowKey: data.windowKey, processName: applicationName(data.processName),
+        ...options, ...attempt.capture(), launcher, windowKey: data.windowKey, processName: applicationName(data.processName),
       });
     } else {
       window = data.restoreFrom !== undefined
@@ -182,7 +196,7 @@ async function openProject(data, command, canStart) {
     };
   }
   const url = projectUrl(data.url);
-  if (command) await launcher.ensureWeb({ ...options, url: url.href });
+  if (command) await launcher.ensureWeb({ ...options, ...attempt.capture({ directory, url }), url: url.href });
   return { ...base, route: `${url.pathname}${url.search}${url.hash}`, url: url.href };
 }
 
@@ -201,6 +215,81 @@ function currentProjectFor(request) {
   return project;
 }
 
+function requirePreview() {
+  if (runtimeAction || session?.status === 'stopped') {
+    throw new RequestError(409, 'Démarrez le projet et attendez la fin du lancement.');
+  }
+}
+
+async function stopSession(target) {
+  target.stopping = true;
+  try {
+    if (!await launcher.stop(target.child)) throw new RequestError(409, 'La commande n’est plus en cours.');
+  } finally {
+    target.stopping = false;
+  }
+}
+
+async function controlProject(request, response) {
+  if (request.headers.origin !== `http://${request.headers.host}`) {
+    throw new RequestError(403, 'Pilotez ce projet depuis AgentFrontEditor.');
+  }
+  const data = await body(request);
+  const current = currentProjectFor(request);
+  const { action } = data;
+  if (runtimeAction || failedOpening?.attempt.stopping || openings.size || agentBusy) {
+    throw new RequestError(409, 'Une opération est déjà en cours.');
+  }
+  if (action === 'stop' && data.failedId) {
+    // A failed readiness check must not replace the active project. Only the
+    // last failed attempt in this project can be stopped through this token.
+    if (failedOpening?.id !== data.failedId || !failedOpening.attempt.child) {
+      throw new RequestError(409, 'Cette commande de lancement n’est plus disponible.');
+    }
+    const { attempt } = failedOpening;
+    await stopSession(attempt);
+    return json(response, 200, { logs: attempt.log.snapshot() });
+  }
+  if (!['start', 'stop', 'restart'].includes(action) || Object.keys(data).length !== 1) {
+    throw new RequestError(400, 'Commande de projet invalide.');
+  }
+  if (!session || session.status === 'external') {
+    throw new RequestError(409, 'Ce projet n’a pas été lancé par cette instance d’AgentFrontEditor.');
+  }
+  if ((action === 'start') !== (session.status === 'stopped')) {
+    throw new RequestError(409, 'L’état du projet a changé. Vérifiez son statut.');
+  }
+  const target = { ...current, kind: current.kind || 'web' };
+  const launch = action !== 'stop' && savedLaunch(target);
+  if (action !== 'stop' && !launch) throw new RequestError(409, 'Renseignez une commande de lancement pour ce projet.');
+  runtimeAction = action;
+  try {
+    if (action !== 'start') {
+      session.note(action === 'stop' ? 'Arrêt demandé.' : 'Redémarrage demandé.');
+      await stopSession(session);
+      if (current.url && await webListening(current.url)) {
+        // A server can outlive its shell. Never target a PID found by port.
+        await delay(350);
+        if (await webListening(current.url)) {
+          session.status = 'external';
+          throw new RequestError(409, 'Le port répond encore après l’arrêt de la commande. Vérifiez le serveur dans son terminal.');
+        }
+      }
+    }
+    if (launch) {
+      const opened = await openProject(target, launch.command, () => project === current, session);
+      session = runtimes.attach(opened, session);
+      project = { ...opened, id: current.id };
+    }
+  } catch (error) {
+    session.note(error.status ? error.message : 'La commande n’a pas pu aboutir.');
+    throw error;
+  } finally {
+    runtimeAction = null;
+  }
+  return json(response, 200, { project: describeProject() });
+}
+
 function httpSettings(settings, kind) {
   return { ...settings.providers[kind], kind };
 }
@@ -215,6 +304,24 @@ async function api(request, response, url) {
   if (requestKey === 'GET /api/config') {
     return json(response, 200, editorConfig());
   }
+  if (requestKey === 'GET /api/project/runtime') {
+    currentProjectFor(request);
+    if (!session) throw new RequestError(409, 'La démonstration n’a pas de commande de lancement.');
+    const runtime = describeRuntime();
+    if (url.searchParams.get('logs') !== '0' && url.searchParams.get('after') !== String(runtime.revision)) {
+      runtime.logs = session.log.snapshot();
+    }
+    return json(response, 200, runtime);
+  }
+  if (requestKey === 'GET /api/project/opening') {
+    const current = currentProjectFor(request);
+    const entry = openings.get(url.searchParams.get('id'));
+    if (entry?.previous !== current || String(entry.attempt.log.revision) === url.searchParams.get('after')) {
+      return json(response, 200, {});
+    }
+    return json(response, 200, { logs: entry.attempt.log.snapshot(), revision: entry.attempt.log.revision });
+  }
+  if (requestKey === 'POST /api/project/runtime') return controlProject(request, response);
   if (requestKey === 'GET /api/directories') {
     return json(response, 200, await browseDirectories(root, url.searchParams.get('path')));
   }
@@ -257,6 +364,7 @@ async function api(request, response, url) {
   }
   if (requestKey === 'GET /api/native/snapshot') {
     const currentProject = currentProjectFor(request);
+    requirePreview();
     if (currentProject.kind !== 'native') throw new RequestError(409, 'Ouvrez une application Windows avant de capturer son aperçu.');
     const snapshot = await nativeSnapshot(currentProject);
     if (currentProject !== project) throw new RequestError(409, 'Le projet actif a changé. Actualise AgentFrontEditor avant de continuer.');
@@ -269,6 +377,7 @@ async function api(request, response, url) {
   }
   if (requestKey === 'POST /api/project') {
     const data = await body(request);
+    if (runtimeAction || failedOpening?.attempt.stopping) throw new RequestError(409, 'Attendez la fin de la commande en cours.');
     // Another tab may have selected a project while a startup request was in flight.
     const superseded = () => data.restoreFrom !== undefined && (!project.startup || data.restoreFrom !== project.id);
     if (superseded()) return json(response, 200, editorConfig());
@@ -287,26 +396,39 @@ async function api(request, response, url) {
     const command = launchCommand(saved ? saved.command : data.launchCommand);
     const previous = project;
     const canStart = () => !response.destroyed && !agentBusy && previous === project;
-    let opened;
+    const attempt = runtimes.createSession();
+    const openingId = request.headers['x-fronteditor-opening'] || randomUUID();
+    if (openings.has(openingId)) throw new RequestError(409, 'Cette ouverture est déjà en cours.');
+    openings.set(openingId, { previous, attempt });
     try {
-      opened = await openProject(data, command, canStart);
+      const opened = await openProject(data, command, canStart, attempt);
+      if (superseded()) return json(response, 200, editorConfig());
+      if ((editing || saved) && !canStart()) throw new RequestError(409, 'Le projet actif a changé pendant le lancement. Actualisez la page.');
+      if (editing) {
+        const entry = await settingsStore.saveLaunch({
+          directory: opened.directory, kind: opened.kind || 'web',
+          target: opened.url ?? opened.processName.toLowerCase(), command,
+        });
+        if (!canStart()) throw new RequestError(409, 'Le projet actif a changé pendant l’enregistrement. Actualisez la page.');
+        if (entry) opened.launchId = entry.id;
+      }
+      if (agentBusy) throw new RequestError(409, 'Attends la fin de la modification avant de changer de projet.');
+      project = opened;
+      failedOpening = null;
+      session = opened.demo ? null : runtimes.attach(opened, attempt);
+      return json(response, 200, editorConfig());
     } catch (error) {
-      if (saved && error.status) return json(response, error.status, { error: error.message, launchCommand: saved.command });
+      if (error.status && (saved || attempt.log.revision)) {
+        const failedId = attempt.child && previous === project ? randomUUID() : undefined;
+        if (failedId) failedOpening = { id: failedId, attempt };
+        return json(response, error.status, {
+          error: error.message, launchCommand: saved?.command, logs: attempt.log.snapshot(), failedId,
+        });
+      }
       throw error;
+    } finally {
+      openings.delete(openingId);
     }
-    if (superseded()) return json(response, 200, editorConfig());
-    if ((editing || saved) && !canStart()) throw new RequestError(409, 'Le projet actif a changé pendant le lancement. Actualisez la page.');
-    if (editing) {
-      const entry = await settingsStore.saveLaunch({
-        directory: opened.directory, kind: opened.kind || 'web',
-        target: opened.url ?? opened.processName.toLowerCase(), command,
-      });
-      if (!canStart()) throw new RequestError(409, 'Le projet actif a changé pendant l’enregistrement. Actualisez la page.');
-      if (entry) opened.launchId = entry.id;
-    }
-    if (agentBusy) throw new RequestError(409, 'Attends la fin de la modification avant de changer de projet.');
-    project = opened;
-    return json(response, 200, editorConfig());
   }
   if (requestKey === 'POST /api/resolve') {
     const data = await body(request);
@@ -326,6 +448,7 @@ async function api(request, response, url) {
     }
     if (agentBusy) throw new RequestError(409, 'Une modification est déjà en cours.');
     const currentProject = currentProjectFor(request);
+    requirePreview();
     const settings = settingsStore.read();
     verifySettingsRevision(settings, data.settingsRevision);
     const { provider, agentName, agentAvailable } = describeAgent(settings, cli);
@@ -400,7 +523,7 @@ async function editorRequest(request, response) {
 
 function proxyTarget(request) {
   if (request.headers.host !== `${host}:${previewPort}`) return null;
-  if (!project?.url) return null;
+  if (!project?.url || session?.status === 'stopped' || runtimeAction) return null;
   if (!request.url.startsWith('/') || request.url.startsWith('//') || request.url.includes('\\')) return null;
   const upstream = new URL(project.url);
   if (project.demo && (request.url === '/' || request.url.startsWith('/?'))) request.url = `/demo/${request.url.slice(1)}`;

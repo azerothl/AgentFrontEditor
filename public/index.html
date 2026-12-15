@@ -76,9 +76,26 @@
           <div id="native-preview" class="native-preview" hidden></div>
           <div class="preview-state" id="preview-state" role="status">
             <span class="loading-orbit"></span><p>Chargement de l’aperçu…</p>
+            <div class="log-output" id="startup-logs" tabindex="0" aria-label="Logs du lancement" role="region" hidden></div>
           </div>
         </div>
       </div>
+      <section id="runtime" class="runtime" aria-label="Exécution du projet" hidden>
+        <div class="runtime-bar">
+          <span id="runtime-status" role="status"></span>
+          <button type="button" id="start-project" hidden><span data-icon="play"></span>Démarrer</button>
+          <button type="button" id="stop-project" hidden><span data-icon="stop"></span>Arrêter</button>
+          <button type="button" id="restart-project" hidden><span data-icon="refresh"></span>Relancer</button>
+          <button type="button" id="toggle-logs" aria-expanded="false" aria-controls="log-panel" title="Logs de lancement"><span data-icon="terminal"></span>Logs<span data-icon="chevron-down"></span></button>
+        </div>
+        <div id="log-panel" hidden>
+          <div class="log-heading">
+            <h2>Logs de lancement</h2>
+            <button type="button" id="copy-logs" title="Copier les logs" aria-label="Copier les logs"><span data-icon="copy"></span></button>
+          </div>
+          <div id="launch-logs" class="log-output" tabindex="0" role="region" aria-label="Logs de lancement"></div>
+        </div>
+      </section>
       <div class="canvas-footer">
         <span class="canvas-instruction"><span data-icon="cursor" id="mode-icon"></span><span id="mode-hint">Cliquez pour sélectionner un élément</span></span>
         <span id="viewport-size" class="viewport-size"></span>
@@ -117,6 +134,18 @@
       </div>
     </aside>
   </main>
+
+  <dialog id="runtime-confirm" class="dialog" aria-labelledby="runtime-confirm-title" aria-describedby="runtime-warning">
+    <div class="dialog-heading">
+      <div><h2 id="runtime-confirm-title"></h2>
+        <p id="runtime-warning">AgentFrontEditor va fermer l’application et ses processus enfants. Enregistrez votre travail pour éviter de perdre les modifications en cours.</p>
+      </div>
+    </div>
+    <div class="dialog-actions">
+      <button class="button button-quiet" data-close="runtime-confirm" type="button" autofocus>Annuler</button>
+      <button class="button button-primary" id="confirm-runtime-action" type="button"></button>
+    </div>
+  </dialog>
 
   <dialog id="project-dialog" class="dialog project-dialog" aria-labelledby="open-project-title">
     <div class="dialog-heading"><div><h2 id="open-project-title">Ouvrir un projet</h2><p id="project-description">Indiquez le dossier source et l’adresse de votre serveur de développement.</p></div><button class="icon-button" data-close="project-dialog" type="button" aria-label="Fermer"><span data-icon="x"></span></button></div>
@@ -169,6 +198,8 @@
     </form>
     <p class="project-field-status" id="project-opening" role="status" hidden></p>
     <p class="dialog-error" role="alert" id="project-error" hidden></p>
+    <div class="log-output" id="opening-logs" tabindex="0" aria-label="Logs du lancement" role="region" hidden></div>
+    <button class="button button-outline" id="stop-opening" type="button" hidden><span data-icon="stop"></span>Arrêter la commande encore active</button>
     <div class="dialog-actions">
       <button class="button button-quiet" id="open-demo" type="button">Ouvrir la démo</button>
       <button class="button button-primary" id="add-project" type="button" hidden><span data-icon="plus"></span>Ajouter un projet</button>

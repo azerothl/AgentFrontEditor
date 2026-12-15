@@ -57,6 +57,19 @@ test('Deux demandes simultanées ne lancent la commande Windows qu’une fois', 
   assert.equal(app.starts(), 1);
 });
 
+test('Le lancement Windows transmet les contrôles du processus et les sorties au lanceur', async () => {
+  const { host, launcher } = fixture();
+  const options = { canStart: () => true, onStart: () => {}, onOutput: () => {} };
+  const start = launcher.start;
+  launcher.start = (received) => {
+    assert.equal(received.canStart, options.canStart);
+    assert.equal(received.onStart, options.onStart);
+    assert.equal(received.onOutput, options.onOutput);
+    return start();
+  };
+  assert.equal(await ensureNative({ processName: 'studio', launcher, ...options }, host), window);
+});
+
 test('Une fenêtre ambiguë ou sans lien vérifié avec la commande n’est jamais choisie automatiquement', async () => {
   for (const options of [
     { windows: [] },
