@@ -42,7 +42,12 @@
         <button class="icon-button tree-toggle" type="button" id="toggle-tree" title="Replier la structure" aria-label="Replier la structure" aria-expanded="true"><span data-icon="layers"></span></button>
       </div>
       <div class="tree-container" id="tree-container">
+        <label class="tree-search" for="tree-search">
+          <span data-icon="search"></span>
+          <input type="search" id="tree-search" placeholder="Filtrer les éléments" autocomplete="off" maxlength="160" aria-label="Filtrer par nom, balise ou sélecteur" aria-controls="tree" title="Entrée : sélectionner le premier résultat. Échap : effacer.">
+        </label>
         <div class="tree-root"><span data-icon="chevron-down"></span><span data-icon="layout"></span><span id="tree-page">Page</span></div>
+        <p id="tree-results" class="tree-results" role="status" hidden></p>
         <div id="tree" class="tree" aria-label="Éléments de l’aperçu">
           <p class="tree-empty">Chargement de la page…</p>
         </div>
@@ -111,6 +116,7 @@
         <section class="selection-section" aria-labelledby="selection-title">
           <div class="selection-heading"><h2 id="selection-title">Sélection</h2><button class="icon-button clear-selection" id="clear-selection" type="button" aria-label="Effacer la sélection" title="Effacer la sélection" hidden><span data-icon="x"></span></button></div>
           <div id="selection-card" class="selection-card"><p class="selection-placeholder">Sélectionnez un élément dans l’aperçu.</p></div>
+          <button class="button button-outline" id="open-ogk-draft" type="button" hidden>Créer une tâche OpenGuildKit</button>
         </section>
         <div class="conversation" id="conversation" role="log" aria-label="Conversation avec l’agent" aria-live="polite">
           <div class="welcome-message">
@@ -119,6 +125,12 @@
           </div>
         </div>
         <div class="composer-area">
+          <section class="incoming" id="incoming" aria-labelledby="incoming-title" hidden>
+            <h2 id="incoming-title">Brouillon externe à vérifier</h2>
+            <p id="incoming-text" dir="auto" tabindex="0"></p>
+            <button type="button" class="button button-outline" id="insert-draft">Insérer sans envoyer</button>
+            <button type="button" class="button button-quiet" id="dismiss-draft">Ignorer</button>
+          </section>
           <div class="suggestions" id="suggestions" aria-label="Suggestions de modification"></div>
           <form id="request-form" class="composer">
             <label class="sr-only" for="request">Modification à demander à l’agent</label>
@@ -145,6 +157,27 @@
       <button class="button button-quiet" data-close="runtime-confirm" type="button" autofocus>Annuler</button>
       <button class="button button-primary" id="confirm-runtime-action" type="button"></button>
     </div>
+  </dialog>
+
+  <dialog id="ogk-draft-dialog" class="dialog ogk-draft-dialog" aria-labelledby="ogk-draft-title">
+    <div class="dialog-heading">
+      <div><h2 id="ogk-draft-title">Créer une tâche OpenGuildKit</h2>
+      <p>Un brouillon local, sans agent ni modification des fichiers source.</p></div>
+    </div>
+    <p id="ogk-draft-context" class="ogk-draft-context"></p>
+    <form id="ogk-draft-form">
+      <label for="ogk-objective">Objectif</label>
+      <input id="ogk-objective" maxlength="500" required>
+      <label for="ogk-criteria">Critères d’acceptation (un par ligne)</label>
+      <textarea id="ogk-criteria" rows="4" maxlength="3010" required></textarea>
+      <label for="ogk-requester">Demandeur (si exigé par le projet)</label>
+      <input id="ogk-requester" maxlength="100">
+      <p class="dialog-error" role="alert" id="ogk-draft-error" hidden></p>
+      <div class="dialog-actions">
+        <button class="button button-quiet" id="cancel-ogk-draft" data-close="ogk-draft-dialog" type="button">Annuler</button>
+        <button class="button button-primary" id="submit-ogk-draft" type="submit">Créer le brouillon</button>
+      </div>
+    </form>
   </dialog>
 
   <dialog id="project-dialog" class="dialog project-dialog" aria-labelledby="open-project-title">

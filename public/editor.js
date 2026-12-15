@@ -1,3 +1,4 @@
+import { appendDraft, createDraftStore, decodeDraft } from './drafts.js';
 import { icon, installIcons } from './icons.js';
 import { setupSettings } from './settings.js';
 import { createNativePreview } from './native-preview.js';
@@ -18,7 +19,12 @@ const projectDialog = byId('project-dialog');
 const commandField = byId('launch-command');
 const processField = byId('launch-process');
 const sourceDialog = byId('source-dialog');
+const ogkDialog = byId('ogk-draft-dialog');
+let ogkDraft = null;
 const requestInput = byId('request');
+const drafts = createDraftStore();
+const treeSearch = byId('tree-search');
+let treeCache;
 const modes = {
   inspect: { icon: 'cursor', hint: 'Cliquez pour sélectionner un élément' },
   region: { icon: 'scan', hint: 'Tracez un rectangle pour sélectionner une zone' },
@@ -282,7 +288,8 @@ function setProject(project) {
   byId('tree-page').textContent = native ? 'Fenêtre Windows' : 'Page';
   byId('conversation').querySelectorAll('.message').forEach((message) => message.remove());
   byId('conversation').querySelector('.welcome-message').hidden = false;
-  requestInput.value = '';
+  treeSearch.value = '';
+  restoreDraft();
   readHistory();
   setMode('inspect');
   clearSelection();
@@ -335,11 +342,39 @@ function treeDepth(element, ancestors) {
   return depth;
 }
 
+function searchText(text) {
+  return text.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
+}
+
+function filterTree() {
+  const query = searchText(treeSearch.value.trim());
+  let matches = 0;
+  for (const { row, text } of treeCache?.index.values() || []) {
+    const hidden = !text.includes(query);
+    if (row.hidden !== hidden) row.hidden = hidden;
+    if (!hidden) matches++;
+  }
+  const status = byId('tree-results');
+  status.hidden = !query || !treeCache;
+  status.textContent = matches ? matches + (matches === 1 ? ' élément' : ' éléments') : 'Aucun résultat. Modifiez le filtre.';
+}
+
 function renderTree() {
   const tree = byId('tree');
   const selected = state.selection?.type !== 'region' ? state.selection : null;
+  // The bridge and native capture replace the array on each new snapshot.
+  // Between snapshots a click only changes the two current-row attributes.
+  const key = selected?.selector;
+  if (treeCache?.snapshot === state.elements && (!key || treeCache.index.has(key))
+    && (!treeCache.extra || treeCache.extra === selected)) {
+    treeCache.current?.removeAttribute('aria-current');
+    treeCache.current = treeCache.index.get(key)?.row;
+    treeCache.current?.setAttribute('aria-current', 'true');
+    return;
+  }
   const elements = [...state.elements];
-  if (selected?.selector && !elements.some((element) => element.selector === selected.selector)) elements.unshift(selected);
+  const extra = key && !elements.some((element) => element.selector === key) ? selected : null;
+  if (extra) elements.unshift(extra);
   if (!elements.length) {
     const previewStatus = byId('preview-state');
     let emptyMessage = 'Aucun élément détecté.';
@@ -352,11 +387,14 @@ function renderTree() {
     } else if (!previewStatus.hidden && previewStatus.dataset.state !== 'error') {
       emptyMessage = isNative() ? 'Capture de la fenêtre…' : 'Chargement de la page…';
     }
+    treeCache = null;
+    filterTree();
     tree.replaceChildren(make('p', 'tree-empty', emptyMessage));
     return;
   }
   const ancestors = new Map(elements.map((element) => [element.selector, element]));
   const focused = tree.contains(document.activeElement) ? document.activeElement.dataset.selector : null;
+  const index = new Map();
   const rows = elements.map((element) => {
     const row = make('button', 'tree-row');
     row.type = 'button';
@@ -364,7 +402,10 @@ function renderTree() {
     row.title = elementLabel(element);
     row.style.setProperty('--depth', treeDepth(element, ancestors));
     if (selected?.selector === element.selector) row.setAttribute('aria-current', 'true');
-    row.append(icon(elementIcon(element)), make('span', null, elementLabel(element)));
+    row.append(icon(elementIcon(element)), make('span', null, row.title));
+    index.set(element.selector, {
+      row, text: searchText([row.title, element.selector, element.tag, element.automationId].join(' '))
+    });
     row.addEventListener('click', () => {
       setMode('inspect');
       chooseSelection(element);
@@ -373,6 +414,8 @@ function renderTree() {
     });
     return row;
   });
+  treeCache = { snapshot: state.elements, extra, index, current: index.get(key)?.row };
+  filterTree();
   tree.replaceChildren(...rows);
   if (focused) rows.find((row) => row.dataset.selector === focused)?.focus({ preventScroll: true });
 }
@@ -467,12 +510,12 @@ function renderSuggestions(selection) {
     button.type = 'button';
     button.append(icon('sparkles'), make('span', null, caption));
     button.addEventListener('click', () => {
-      requestInput.value = prompt;
-      requestInput.focus();
+      if (!insertDraft(prompt)) return;
       const placeholder = prompt.indexOf('…');
-      if (placeholder < 0) requestInput.setSelectionRange(prompt.length, prompt.length);
-      else requestInput.setSelectionRange(placeholder, placeholder + 1);
-      updateComposer();
+      if (placeholder >= 0) {
+        const offset = requestInput.value.length - prompt.length + placeholder;
+        requestInput.setSelectionRange(offset, offset + 1);
+      }
     });
     return button;
   }));
@@ -481,10 +524,14 @@ function renderSuggestions(selection) {
 function updateComposer() {
   runtimeControls.render();
   const paused = previewPaused();
-  byId('send').disabled = paused || !state.project || !state.agentAvailable || !state.selection || !requestInput.value.trim() || state.busy || state.projectBusy || state.capturing;
+  byId('send').disabled = paused || state.resolving || !state.project || !state.agentAvailable || !state.selection || !requestInput.value.trim() || state.busy || state.projectBusy || state.capturing;
   byId('refresh').disabled = paused || state.capturing;
   byId('route').disabled = paused;
   document.querySelectorAll('[data-mode]').forEach((button) => { button.disabled = paused; });
+  byId('insert-draft').disabled = !state.project || state.projectBusy || state.busy;
+  const draftButton = byId('open-ogk-draft');
+  draftButton.hidden = !state.project?.openGuildKitEnabled;
+  draftButton.disabled = !state.selection || state.resolving || state.busy || state.projectBusy;
   const providerName = state.agentName;
   const activeSkills = state.skillCount ? ' · ' + state.skillCount + (state.skillCount === 1 ? ' skill' : ' skills') : '';
   byId('composer-context').textContent = providerName + activeSkills;
@@ -729,6 +776,54 @@ function addMessage(role, content, files = [], providerName = state.agentName) {
   return row;
 }
 
+function restoreDraft() {
+  const saved = drafts.read(state.project);
+  requestInput.value = saved.length <= requestInput.maxLength ? saved : '';
+}
+
+function persistDraft() {
+  if (state.project) drafts.write(state.project, requestInput.value);
+}
+
+function insertDraft(text) {
+  const next = appendDraft(requestInput.value, text, requestInput.maxLength);
+  if (next === null) {
+    notify('Raccourcissez votre brouillon avant d’ajouter ce texte (4 000 caractères maximum).');
+    return false;
+  }
+  requestInput.value = next;
+  persistDraft();
+  updateComposer();
+  setTab('agent');
+  requestInput.focus();
+  requestInput.setSelectionRange(next.length, next.length);
+  return true;
+}
+
+function readIncomingDraft() {
+  const hash = location.hash;
+  if (!hash.startsWith('#fronteditor')) return false;
+  history.replaceState(history.state, '', location.pathname + location.search);
+  const text = decodeDraft(hash);
+  if (!text) {
+    notify('Lien de brouillon invalide. Préparez un nouveau lien dans Akasha.');
+  } else if (!byId('incoming').hidden) {
+    notify('Un brouillon attend déjà votre décision. Rouvrez ce lien ensuite.');
+  } else {
+    byId('incoming-text').textContent = text;
+    byId('incoming').hidden = false;
+    setTab('agent');
+    byId('incoming-text').focus();
+  }
+  return true;
+}
+
+function dismissDraft() {
+  byId('incoming').hidden = true;
+  byId('incoming-text').textContent = '';
+  requestInput.focus();
+}
+
 function historyKey() {
   const identity = isNative() ? 'windows:' + state.project.processName : state.project?.url;
   return 'fronteditor:history:' + state.project?.directory + ':' + identity;
@@ -736,7 +831,8 @@ function historyKey() {
 
 function readHistory() {
   try {
-    state.history = JSON.parse(sessionStorage.getItem(historyKey()) || '[]');
+    const stored = JSON.parse(sessionStorage.getItem(historyKey()) || '[]');
+    state.history = Array.isArray(stored) ? stored.filter((entry) => typeof entry?.message === 'string').slice(0, 30) : [];
   } catch {
     state.history = [];
   }
@@ -764,7 +860,10 @@ function renderHistory() {
     const entry = make('details', 'history-entry');
     const summary = make('summary');
     summary.append(make('strong', null, item.message), make('p', null, item.outcome + ' · ' + item.selection));
-    entry.append(summary, make('p', null, item.reply));
+    const reuse = make('button', 'button button-outline', 'Réutiliser');
+    reuse.type = 'button';
+    reuse.addEventListener('click', () => insertDraft(item.message));
+    entry.append(summary, make('p', null, item.reply), reuse);
     return entry;
   }));
 }
@@ -785,15 +884,77 @@ async function submitRequest(event) {
     const { reply, files = [] } = await api('agent', { message, selection, source, route, provider, settingsRevision });
     progress.remove();
     addMessage('assistant', reply || 'Demande terminée.', files, agentName);
+    persistDraft(); // Clear only on success; preserve any new text entered while waiting.
     rememberRequest(message, selection, 'Terminée', reply);
     refreshPreview();
   } catch (error) {
     progress.remove();
     addMessage('error', error.message, [], agentName);
     rememberRequest(message, selection, 'Échec', error.message);
-    if (!requestInput.value.trim()) requestInput.value = message;
+    if (!requestInput.value) {
+      requestInput.value = message;
+      persistDraft();
+    }
   } finally {
     state.busy = false;
+    updateComposer();
+  }
+}
+
+function openOgkDraft() {
+  const button = byId('open-ogk-draft');
+  if (button.hidden || button.disabled) return;
+  const { selection, source } = state;
+  const draftSelection = selection.type === 'region' ? { kind: 'region' }
+    : (selection.selector?.length ?? 0) > 180 ? { kind: 'element-without-selector' }
+      : { kind: 'element', selector: selection.selector };
+  ogkDraft = {
+    project: state.project.id,
+    attempt: crypto.randomUUID().replaceAll('-', ''),
+    selection: draftSelection,
+    source: source && { path: source.path, line: source.line },
+  };
+  const target = draftSelection.kind === 'region' ? 'Zone de l’aperçu web'
+    : draftSelection.kind === 'element-without-selector' ? 'Élément sélectionné : sélecteur trop long, non transmis'
+      : draftSelection.selector;
+  const file = source ? `Fichier proposé : ${source.path}:${source.line}` : 'Aucun fichier proposé';
+  byId('ogk-draft-context').textContent = `${state.project.name} · ${target} · ${file}`;
+  byId('ogk-draft-form').reset();
+  byId('ogk-objective').value = requestInput.value.trim().split(/\r?\n/, 1)[0].slice(0, 500);
+  reportField('ogk-draft-error', '');
+  ogkDialog.showModal();
+  byId('ogk-objective').focus();
+}
+
+async function submitOgkDraft(event) {
+  event.preventDefault();
+  if (state.busy || !ogkDraft) return;
+  const { project, attempt, selection, source } = ogkDraft;
+  if (state.project?.id !== project) {
+    reportField('ogk-draft-error', 'Le projet actif a changé. Fermez puis rouvrez le brouillon.');
+    return;
+  }
+  const objective = byId('ogk-objective').value.trim();
+  const criteria = byId('ogk-criteria').value.split(/\r?\n/).map((value) => value.trim()).filter(Boolean);
+  const requester = byId('ogk-requester').value.trim() || undefined;
+  state.busy = true;
+  byId('submit-ogk-draft').disabled = true;
+  byId('cancel-ogk-draft').disabled = true;
+  reportField('ogk-draft-error', '');
+  updateComposer();
+  try {
+    const { id } = await api('openguildkit/drafts', { attempt, objective, criteria, requester, selection, source });
+    ogkDialog.close();
+    notify(`Brouillon OpenGuildKit créé : ${id}`);
+  } catch (error) {
+    const unconfirmed = error instanceof TypeError || error instanceof SyntaxError;
+    reportField('ogk-draft-error', unconfirmed
+      ? 'Résultat non confirmé. Réessayez sans modifier le formulaire pour retrouver le même brouillon.'
+      : error.message);
+  } finally {
+    state.busy = false;
+    byId('submit-ogk-draft').disabled = false;
+    byId('cancel-ogk-draft').disabled = false;
     updateComposer();
   }
 }
@@ -953,7 +1114,34 @@ byId('project-form').addEventListener('submit', (event) => {
 byId('source-form').addEventListener('submit', confirmSource);
 document.querySelectorAll('[data-close]').forEach((button) => button.addEventListener('click', () => byId(button.dataset.close).close()));
 byId('request-form').addEventListener('submit', submitRequest);
-requestInput.addEventListener('input', updateComposer);
+byId('open-ogk-draft').addEventListener('click', openOgkDraft);
+byId('ogk-draft-form').addEventListener('submit', submitOgkDraft);
+ogkDialog.addEventListener('cancel', (event) => {
+  if (byId('submit-ogk-draft').disabled) event.preventDefault();
+});
+ogkDialog.addEventListener('close', () => { ogkDraft = null; });
+
+requestInput.addEventListener('input', () => {
+  persistDraft();
+  updateComposer();
+});
+treeSearch.addEventListener('input', filterTree);
+treeSearch.addEventListener('keydown', (event) => {
+  if (event.isComposing) return;
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    treeSearch.value = '';
+    filterTree();
+  } else if (event.key === 'Enter') {
+    event.preventDefault();
+    byId('tree').querySelector('.tree-row:not([hidden])')?.click();
+  }
+});
+byId('insert-draft').addEventListener('click', () => {
+  if (insertDraft(byId('incoming-text').textContent)) dismissDraft();
+});
+byId('dismiss-draft').addEventListener('click', dismissDraft);
+window.addEventListener('hashchange', readIncomingDraft);
 requestInput.addEventListener('keydown', (event) => {
   if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
     event.preventDefault();
@@ -983,7 +1171,9 @@ setupFolderPicker({ api, field: byId('directory'), trigger: byId('browse-directo
 state.projectBusy = true;
 updateComposer();
 try {
-  const { config, retry, message, logs, failedId } = await loadStartupProject(api, recentStore, (last) => {
+  // Even an invalid external link must not relaunch the last local command.
+  const incoming = readIncomingDraft();
+  const { config, retry, message, logs, failedId } = incoming ? { config: await api('config') } : await loadStartupProject(api, recentStore, (last) => {
     showPreviewState('Vérification et démarrage de ' + last.name + '…');
   });
   state.projectBusy = false;
